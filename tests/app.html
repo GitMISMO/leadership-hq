@@ -1423,26 +1423,28 @@ async function connect(){
     DB.collection(col).onSnapshot(snap=>{
       const o={}; snap.docs.forEach(d=>{ o[d.id]=Object.assign({id:d.id}, d.data()); });
       S[col]=o; LOADED.add(col); schedule();
-    }, err=>{ saveNote(false, err && err.message); });
+    }, err=>{ if(!READ_ERR) READ_ERR={col, why:(err&&err.message)||"no answer", since:new Date().toISOString()}; saveNote(false); });
   });
   try{ DL = await c.use("downloads"); }catch(e){ DL=null; }
   try{ const u=await c.use("user"); if(u && u.can){ const can=await u.can("data.write"); if(can===false){ CANWRITE=false; const sb=$("#savebanner"); if(sb){ sb.innerHTML='<b>You have view-only access to Leadership HQ.</b> You can look around; ask Jonna Critchley if you need to make changes.'; sb.hidden=false; } } } }catch(e){}
 }
-function saveNote(ok, why){
+/* CN-120: a records file that couldn't be read is kept here for System Health, never shown in the rail */
+let READ_ERR=null;
+function saveNote(ok){
   const n=$("#rail-save"); if(!n) return;
   n.innerHTML = ok ? '<b>Saving</b><span class="ok">Shared with the team · saves as you press Save</span>'
-                   : '<b>Saving</b><span class="no">'+esc(why||"Not connected · changes won't be kept")+'</span>';
+                   : '<b>Saving</b><span class="no">Not connected · changes won\'t be kept</span>';
 }
 async function put(col,id,data){
   const clean = Object.assign({}, data); delete clean.id;
   clean.updatedAt = new Date().toISOString();
   S[col][id] = Object.assign({id}, clean); schedule();
-  if(DB){ try{ await DB.collection(col).doc(id).set(clean); }catch(e){ toast("Couldn't save: "+(e.message||e.code||"try again"), 4000); throw e; } }
+  if(DB){ try{ await DB.collection(col).doc(id).set(clean); }catch(e){ toast("That change didn't save, so it has been taken back. Please try it again in a moment.", 6000); throw e; } }
 }
 async function patch(col,id,part){ const cur=S[col][id]||{}; return put(col,id,Object.assign({},cur,part)); }
 async function remove(col,id){
   delete S[col][id]; schedule();
-  if(DB){ try{ await DB.collection(col).doc(id).delete(); }catch(e){ toast("Couldn't delete: "+(e.message||"try again"),4000); } }
+  if(DB){ try{ await DB.collection(col).doc(id).delete(); }catch(e){ toast("That didn't delete. Please try again in a moment.",5000); } }
 }
 let _raf=0; function schedule(){ if(_raf) return; _raf=requestAnimationFrame(()=>{ _raf=0; renderAll(); }); }
 const loading = c=>LIVE && !LOADED.has(c);
@@ -1805,7 +1807,7 @@ function wireBallotPreview(el,c){
 }
 async function publishSlate(c){
   const sl=slateOf(c);
-  if(window.__hqPublic && window.__hqPublic.save){ try{ await window.__hqPublic.save("slates/"+c.id+".json", sl); toast("Ballot published to the website"); return; }catch(e){ toast("Couldn't publish: "+(e.message||"try again"),5000); return; } }
+  if(window.__hqPublic && window.__hqPublic.save){ try{ await window.__hqPublic.save("slates/"+c.id+".json", sl); toast("Ballot published to the website"); return; }catch(e){ toast("The ballot didn't publish to the website. Please try again in a moment.",5000); return; } }
   if(DL){ try{ await DL.save({filename:c.id+".json", data:JSON.stringify(sl,null,2)}); toast("Saved. Upload it to forms/elections/slates/ on GitHub."); return; }catch(e){} }
   copyText(JSON.stringify(sl,null,2),"Ballot file");
 }
@@ -1992,7 +1994,7 @@ function openBallotForm(c,opts){
 }
 async function publishNominate(){
   const cfg=nominateConfig();
-  if(window.__hqPublic && window.__hqPublic.save){ try{ await window.__hqPublic.save("slates/nominate.json",{elections:cfg, at:new Date().toISOString()}); toast("Nomination form updated on the website"); return; }catch(e){ toast("Couldn't publish: "+(e.message||"try again"),5000); return; } }
+  if(window.__hqPublic && window.__hqPublic.save){ try{ await window.__hqPublic.save("slates/nominate.json",{elections:cfg, at:new Date().toISOString()}); toast("Nomination form updated on the website"); return; }catch(e){ toast("The nomination form didn't update on the website. Please try again in a moment.",5000); return; } }
   if(DL){ try{ await DL.save({filename:"nominate.json", data:JSON.stringify({elections:cfg},null,2)}); toast("Saved. Upload it to forms/elections/slates/ on GitHub."); return; }catch(e){} }
   copyText(JSON.stringify({elections:cfg},null,2),"Form settings");
 }
@@ -3453,7 +3455,7 @@ function openFlows(){ const f=flowState();
       if((forms && !/^https:\/\//.test(forms)) || (send && !/^https:\/\//.test(send))) throw new Error("Each address starts with https://");
       const a=Object.assign({},S.settings.automation||{},{formsUrl:forms, sendUrl:send, mailbox:(v.mailbox||"elections@mismo.org").trim()});
       await put("settings","automation",a);
-      if(window.__hqPublic && window.__hqPublic.save){ try{ await window.__hqPublic.save("slates/forms.json",{endpoint:forms, at:new Date().toISOString()}); toast("Saved. The forms use the new address within a minute"); }catch(e){ toast("Saved here, but couldn't publish for the forms: "+(e.message||"try again"),6000); } }
+      if(window.__hqPublic && window.__hqPublic.save){ try{ await window.__hqPublic.save("slates/forms.json",{endpoint:forms, at:new Date().toISOString()}); toast("Saved. The forms use the new address within a minute"); }catch(e){ toast("Saved here, but the public forms didn't get it yet. Please press Save again in a moment.",6000); } }
       else toast("Saved. Publish from resources.mismo.org so the forms can use it"); }});
 }
 const _renderFormsF = renderForms;
@@ -3952,7 +3954,7 @@ function healthChecks(){
   out.push((f.secret||f.send)? ["ok","Email flow","Set"+(f.secret?" (kept as a GitHub secret)":"")+"; sends from "+f.mailbox+" or your mailbox."] : ["bad","Email flow","Not set, so nothing in the Outbox can go out.","forms"]);
   const stuck=vals("outbox").filter(o=>(o.status==="send"||o.status==="approved") && !S.outsent[o.id] && o.updatedAt && now-Date.parse(o.updatedAt)>30*60000);
   const going=vals("outsent").filter(s=>s.status==="sending" && s.at && now-Date.parse(s.at)>30*60000);
-  if(stuck.length||going.length) out.push(["bad","Emails waiting",plural(stuck.length+going.length,"email")+" pressed Send more than 30 minutes ago and not sent yet. The GitHub sending job may be stopped.","outbox"]);
+  if(stuck.length||going.length) out.push(["bad","Emails waiting",plural(stuck.length+going.length,"email")+" pressed Send more than 30 minutes ago and not sent yet, the first since "+whenET(stuck.map(o=>o.updatedAt).concat(going.map(x=>x.at)).sort()[0])+". The GitHub sending job (Leadership HQ Outbox) may be stopped: run it from elections-hq-data › Actions, and check the flow Leadership HQ - Send Email.","outbox"]);
   const failed=vals("outsent").filter(s=>s.status==="failed"||s.status==="partial");
   const open=failed.filter(s=>{ const o=S.outbox[s.id]; return o && !vals("outbox").some(x=>x.retryOf===s.id); });
   if(open.length) out.push(["warn","Emails that didn't go",plural(open.length,"email")+" failed or stopped part way. Open each in the Outbox to try again.","outbox"]);
@@ -3965,6 +3967,13 @@ function healthChecks(){
   out.push(["ok","Email","Last email sent: "+whenET(lastSent)+".","outbox"]);
   out.push([/Not linked/.test(mtSynced())?"warn":"ok","Meeting Trackers",mtSynced()+"."]);
   const size=JSON.stringify(S.votes||{}).length+JSON.stringify(S.nomsubs||{}).length;
+  /* CN-120 (Nov 30, 2026): problems behind the scenes go here, never in a pop-up */
+  const R=window.__hqRelay, iss=R&&R.issue&&R.issue();
+  if(iss) out.push([iss.level,"Saving behind the scenes",iss.what+" Since "+whenET(iss.since)+". "+iss.fix]);
+  else if(R&&R.paused&&R.paused()) out.push(["warn","Reading others' changes","Paused: GitHub's hourly limit for the save relay (shared by every MISMO tool) was reached. Since "+whenET(new Date(R.pausedSince()||Date.now()).toISOString())+"; reads start again about "+whenET(new Date(R.paused()).toISOString())+". Nothing to do: it resumes by itself."]);
+  if(READ_ERR) out.push(["bad","Reading the records","Couldn't read "+READ_ERR.col+": "+READ_ERR.why+". Since "+whenET(READ_ERR.since)+". Reload the page; if it lasts, check the save relay and its GitHub key."]);
+  const mtStuck=vals("mtpush").filter(x=>x.status==="pending" && x.triedAt);
+  if(mtStuck.length){ const first=mtStuck.map(x=>x.queuedAt||x.triedAt).sort()[0]; out.push(["bad","New leaders to Meeting Trackers",plural(mtStuck.length,"group")+" not sent to Meeting Trackers' Workgroup Leadership: "+(mtStuck[0].lastError||"didn't save")+". Since "+whenET(first)+". It tries again each time Leadership HQ opens; if it keeps failing, check that whoever applies results has Meeting Trackers access, or press Send to Meeting Trackers Again on the results.",(t=>TABS.includes(t)?t:"")((S.cycles[mtStuck[0].cycle]||{}).type||"")]); }
   out.push([size>700000?"warn":"ok","Size of the ballot and nomination files",Math.round(size/1024)+" KB of about 1,000 KB the save relay can read"+(size>700000?". Close to the limit: older elections should be moved out.":".")]);
   return out;
 }
@@ -3988,7 +3997,9 @@ TABS.splice(TABS.indexOf("help"),0,"health");
 const _renderTabH = renderTab;
 renderTab = function(t){ if(t!=="health") return _renderTabH(t); try{ renderHealth(); }catch(e){ console.error(e); $("#page-health").innerHTML='<div class="empty">Something on this page didn\'t draw: '+esc(e.message)+'</div>'; } };
 const _badgesH = badges;
-badges = function(){ _badgesH(); try{ badge("health", healthChecks().filter(c=>c[0]==="bad").length, true); }catch(e){} };
+/* CN-120: the System Health count in the left menu shows only for Jonna */
+const IS_JONNA = ()=>{ try{ const rs=window.ResourcesSession, cu=rs&&rs.current&&rs.current(); return !!(cu && /^jcritchley@/i.test(cu.email||"")); }catch(e){ return false; } };
+badges = function(){ _badgesH(); try{ badge("health", IS_JONNA()? healthChecks().filter(c=>c[0]==="bad").length : 0, true); }catch(e){} };
 /* the version, under Saving */
 setTimeout(()=>{ const n=$("#rail-save"); if(!n || typeof BUILD==="undefined" || $("#rail-ver")) return; const d=document.createElement("div"); d.className="railnote"; d.id="rail-ver"; d.innerHTML='<b>Version</b><span>'+esc(BUILD.fp)+' · '+esc(whenET(BUILD.at))+'</span>'; n.after(d); },0);
 
@@ -4114,7 +4125,7 @@ function renderPast(){
       (open.fingerprint?'<dt>Fingerprint</dt><dd style="word-break:break-all">'+esc(open.fingerprint)+'</dd>':'')+'</dl>'+
       '<div class="tw" style="margin-top:14px"><table class="t"><thead><tr><th>Position</th><th>Elected</th></tr></thead><tbody>'+
       ((open.results||[]).map(r=>'<tr><td>'+esc(r.seat)+(r.count>1?' <span class="note">elect '+r.count+'</span>':'')+'</td><td>'+(r.elected.length?r.elected.map(e=>'<b>'+esc(e.name)+'</b>'+(e.company?'<span class="t2">'+esc(e.company)+'</span>':'')).join(""):'<span class="note">none recorded</span>')+'</td></tr>').join("")||'<tr><td colspan="2" class="note">No positions recorded.</td></tr>')+
-      '</tbody></table></div>'+(p===null?'<p class="note">'+(PAST_DATA[open.file]===null?"Couldn't open the archive file: "+esc(PAST_ERR):"Opening the ballots…")+'</p>':'')+'</div></div>'; }
+      '</tbody></table></div>'+(p===null?'<p class="note">'+(PAST_DATA[open.file]===null?"Couldn't open the archive file right now. Please try again in a moment.":"Opening the ballots…")+'</p>':'')+'</div></div>'; }
   el.innerHTML=h;
   $$("[data-past]",el).forEach(b=>b.onclick=()=>{ PAST_OPEN=PAST_OPEN===b.dataset.past?null:b.dataset.past; renderPast(); });
   if(open){ const p=pastParts(open);
@@ -4436,7 +4447,7 @@ renderVoters = function(){ _renderVotersVP(); const el=$("#page-voters"); if(!el
   const p=S.voterpull.main, a=((S.settings.automation||{}).voterPull)||null;
   const card=document.createElement("div"); card.className="card"; card.style.marginBottom="16px";
   card.innerHTML='<div class="ch"><h2>From Aptify, Automatically</h2><span class="note">every Monday morning; nothing to paste</span><div class="r"><button class="btn sm" type="button" id="vp-now"'+(p&&p.ok?'':' disabled')+'>Apply the Latest List Again</button></div></div><div class="checks" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">'+
-    '<div class="chk"><span class="ct"><b>Latest list</b><small>'+(p? (p.ok? esc(whenET(p.receivedAt))+': '+plural(p.count||0,"person","people")+" at "+plural(p.companies||0,"company","companies") : 'Not used: '+esc(p.problem||"it didn't look right")) : (loading("voterpull")?"Loading…":"None yet. The first comes on Monday."))+'</small></span></div>'+
+    '<div class="chk"><span class="ct"><b>Latest list</b><small>'+(p? (p.ok? esc(whenET(p.receivedAt))+': '+plural(p.count||0,"person","people")+" at "+plural(p.companies||0,"company","companies") : 'Received '+esc(whenET(p.receivedAt))+'; not applied, so the list below is unchanged') : (loading("voterpull")?"Loading…":"None yet. The first comes on Monday."))+'</small></span></div>'+
     '<div class="chk"><span class="ct"><b>Applied here</b><small>'+(a? esc(whenET(a.appliedAt))+': '+a.added+' added, '+a.updated+' updated, '+a.removed+' set aside'+(a.kept?' ('+esc(a.kept)+')':'') : 'Not yet')+'</small></span></div>'+
     '<div class="chk"><span class="ct"><b>Where it comes from</b><small>Each member company\'s MISMO Voting Representative and Alternate in Aptify (report LeadershipHQ_VotingReps_Feed). People added here by hand stay on the list.</small></span></div></div>';
   const band=el.querySelector(".band"); if(band) band.after(card); else el.prepend(card);
@@ -4445,7 +4456,7 @@ renderVoters = function(){ _renderVotersVP(); const el=$("#page-voters"); if(!el
 const _healthVP = healthChecks;
 healthChecks = function(){ const out=_healthVP(); const p=S.voterpull.main;
   if(!p) out.push(["ok","Voter list from Aptify","None received yet; it comes every Monday morning.","voters"]);
-  else if(!p.ok) out.push(["warn","Voter list from Aptify","The latest one wasn't used: "+(p.problem||"it didn't look right")+".","voters"]);
+  else if(!p.ok) out.push(["warn","Voter list from Aptify","The latest one, received "+whenET(p.receivedAt)+", wasn't used: "+(p.problem||"it didn't look right")+". The voter list stays as it was. Fix the Monday report in Aptify (LeadershipHQ_VotingReps_Feed); the next good one applies by itself.","voters"]);
   else { const age=(Date.now()-Date.parse(p.receivedAt))/864e5; out.push([age>9?"warn":"ok","Voter list from Aptify","Last received "+whenET(p.receivedAt)+" ("+plural(p.count||0,"person","people")+")"+(age>9?". It's more than a week old: check the Monday report email and the flow Leadership HQ - Aptify Voting Reps.":"."),"voters"]); }
   return out; };
 
@@ -4502,7 +4513,7 @@ async function buildCycle(type,y){
 
 /* ================= Help ================= */
 const HELP=[
-  ["Getting Started","System Health and bringing things back",'<p><b>System Health</b> (under Records) checks everything Leadership HQ depends on, worst first: saving, the forms flow, the email flow, emails waiting or failed, when the last nomination, ballot and nominee answer came in, Meeting Trackers, and how full the ballot file is. A red count on it in the menu means something needs fixing.</p><p>Nothing is deleted for good. Anything removed (an election, a nominee, a task, an email draft, a voter) is set aside and listed under <b>Recently Removed</b>, where <b>Bring Back</b> restores it.</p><p>If someone else saved a record after you opened it, your save stops and says who changed it and when: close it, open it again, and make your change. The version (build time and fingerprint) shows under Saving in the menu. If a GitHub job fails, you get an email.</p>'],
+  ["Getting Started","System Health and bringing things back",'<p><b>System Health</b> (under Records) checks everything Leadership HQ depends on, worst first: saving, the forms flow, the email flow, emails waiting or failed, when the last nomination, ballot and nominee answer came in, Meeting Trackers, and how full the ballot file is. Problems behind the scenes (a save that keeps retrying, GitHub\'s hourly limit, a records file that couldn\'t be read, new leaders that didn\'t reach Meeting Trackers, the Aptify voter list) show here with what\'s wrong, since when and what fixes it, never as a pop-up on the page you\'re working in. The red count on it in the menu shows only for Jonna.</p><p>Nothing is deleted for good. Anything removed (an election, a nominee, a task, an email draft, a voter) is set aside and listed under <b>Recently Removed</b>, where <b>Bring Back</b> restores it.</p><p>If someone else saved a record after you opened it, your save stops and says who changed it and when: close it, open it again, and make your change. The version (build time and fingerprint) shows under Saving in the menu. If a GitHub job fails, you get an email.</p>'],
   ["Getting Started","Leadership HQ",'<p>Leadership HQ is where MISMO keeps track of its leaders: the <b>Leadership Roster</b>, the <b>Board of Directors</b>, the <b>Structure</b> and <b>Onboarding</b>. Elections are run here too, under Elections and Running the Elections. Its address is resources.mismo.org/leadership-hq/ (the old address, /elections-hq/, forwards here).</p>'],
   ["Getting Started","Records and audits",'<p><b>Records &amp; Audits</b> (under Records and Help) keeps, by year, what goes to the auditors and the Board. Each November MBA Finance asks for the calendar year\'s Board of Directors list and every Board meeting\'s minutes.</p><ol><li>Press <b>Board List for</b> the year. It drafts the list from the roster: everyone on the Board on the day you choose (the day it goes out), with job title and company, the Chair and second officer, ex officio members, the Board Secretary and Treasurer, and any notes (for example, when a term clock starts). Fix anything, then <b>Save as a Record</b>. Missing job titles are listed; add them on each member (Board of Directors).</li><li>Reply to MBA Finance with the list and the signed minutes.</li><li>Drag the email you sent (saved from Outlook as .msg) onto the page. It becomes a record with the email, its text and every attached file. Any other file can be dropped too, or added to a record with Add Files.</li></ol><p>Every file is kept whole and downloads exactly as it went in.</p>'],
   ["Results","Past elections and how long records are kept",'<p>Elections finished more than two years ago are moved out of the working files each January (on the 15th) by the GitHub job <b>Archive past elections</b> in elections-hq-data. Nothing is deleted. Everything that belonged to the election (its nominations, ballots, counting decisions, emails and send log) goes into its own archive file, and <b>Past Elections</b> (under Records) lists them. Open one to see who was elected, when the results were marked final and by whom, the ballot counts and fingerprint, and to download the ballots or everything as a file.</p><p>To see what would move without moving anything: GitHub › elections-hq-data › Actions › Archive past elections › Run workflow, with Dry run ticked.</p>'],

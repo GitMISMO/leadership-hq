@@ -2,6 +2,9 @@
 
 One line per change people would notice. Newest first.
 
+## November 30, 2026
+- Background problems now show on System Health instead of pop-ups. Save messages are only about your own change, in calm words that never name GitHub, the save relay, flows, jobs or feeds ("Your change is kept and will save shortly", "That change didn't save, so it has been taken back"). What went wrong behind the scenes (a save that keeps retrying, GitHub's hourly limit, a refused save, a records file that couldn't be read, new leaders that didn't reach Meeting Trackers, an Aptify voter list that wasn't used, emails stuck in sending) is a Problem or Warning line on System Health with what's wrong, since when and what fixes it. The left menu's Saving line no longer shows technical reasons, the Voter Lists card no longer shows why a list wasn't used, and the System Health count in the menu shows only for Jonna (CN-120).
+
 ## November 29, 2026
 - Saves wait out GitHub's hourly limit instead of failing: if the save relay's shared GitHub account runs out of calls, Leadership HQ pauses for 5 minutes (or until GitHub's reset time), keeps the change on the page with a quiet line saying it will save shortly, and saves it then. Other people's changes are checked less often: ballots, nominations, answers, reviews and the Outbox every 2 minutes (3 when idle; was every minute), everything else every 15 minutes, nothing in a hidden tab, with one catch-up when you come back. About 80% fewer calls per open tab (CN-117).
 

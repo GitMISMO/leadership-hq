@@ -5,6 +5,8 @@
 //   - a forced 429 (RATE_LIMITED, with a reset time) keeps the change on the page, says it will save shortly,
 //     pauses every relay read until the reset, and then saves the change; nothing is taken back
 //   - GitHub's own 'API rate limit exceeded' message pauses everything for 5 minutes
+//   - CN-120 (Nov 30, 2026): the pop-ups never name GitHub, the relay, a flow, a job or a feed; what went wrong
+//     behind the scenes shows on System Health (what, since, the fix), and its menu count shows only for Jonna
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 const ORIGIN = 'https://resources.mismo.org';
@@ -36,6 +38,7 @@ await p.route('**/*', async r => {
     const H = { 'Access-Control-Allow-Origin': '*' };
     if (m === 'OPTIONS') return r.fulfill({ status: 204, headers: Object.assign({ 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' }, H) });
     if (mode === '429' && m === 'PUT') return r.fulfill({ status: 429, headers: H, contentType: 'application/json', body: JSON.stringify({ error: 'RATE_LIMITED', message: 'GitHub rate limit', reset: Math.floor(nowMs / 1000) + 600 }) });
+    if (mode === 'token' && m === 'PUT') return r.fulfill({ status: 502, headers: H, contentType: 'application/json', body: JSON.stringify({ error: 'TOKEN', message: 'Bad credentials' }) });
     if (mode === 'gh' ) return r.fulfill({ status: 502, headers: H, contentType: 'application/json', body: JSON.stringify({ error: 'GITHUB', status: 403, message: 'API rate limit exceeded for user ID 1.' }) });
     const name = path.split('/').pop();
     if (m === 'GET') return r.fulfill({ status: 200, headers: H, contentType: 'application/json', body: JSON.stringify({ data: files[path] || null, sha: files[path] ? 's' + sha : null }) });
@@ -95,6 +98,10 @@ await step(5000);
 const st = await p.evaluate(() => ({ pending: window.__hqRelay.pending(), paused: window.__hqRelay.paused(), toast: (document.getElementById('hq-savestate') || {}).textContent || '', err: window.__savedErr || '', view: JSON.stringify(window.__hqRelay.files.tasks && window.__hqRelay.files.tasks.pending.length) }));
 ok('a save that gets 429 RATE_LIMITED is kept on the page', st.pending && !st.err, st);
 ok('it says, quietly, that it will save shortly (and not that it was taken back)', /will save shortly/.test(st.toast) && !/taken back/.test(st.toast), st.toast);
+const TECH = /github|relay|flow|job|feed|power automate/i;
+ok('CN-120: the pop-up never names GitHub, the relay, a flow, a job or a feed', !TECH.test(st.toast), st.toast);
+const h1 = await p.evaluate(() => { renderHealth(); return { txt: document.getElementById('page-health').textContent, issue: window.__hqRelay.issue() }; });
+ok('CN-120: System Health says saving is paused for the hourly limit, since when, and what fixes it', h1.issue && h1.issue.level === 'warn' && /Saving behind the scenes/.test(h1.txt) && /hourly limit/.test(h1.txt) && /Since /.test(h1.txt) && /Nothing to do/.test(h1.txt), h1);
 ok('relay calls pause until the reset time it gave (10 minutes)', st.paused > 0 && Math.abs(st.paused - (await p.evaluate(() => Date.now())) - 595000) < 15000, st.paused);
 mode = 'ok';
 const lp = log.length; await step(8 * 60000);
@@ -116,5 +123,17 @@ mode = 'ok'; await step(6 * 60000);
 const doc2 = files['/elections-hq/data/tasks'].docs['tasks/ratelimit-test-2'];
 ok('and it saves once the 5 minutes are up', !!doc2 && !(await p.evaluate(() => window.__hqRelay.pending())), doc2);
 
+/* CN-120: a change that can't be saved (the relay's GitHub key refused): calm words on the page, the reason on System Health */
+mode = 'token'; await touch();
+await p.evaluate(async () => { const db = await window.claude.use('db'); db.collection('tasks').doc('lost-test').set({ title: 'Lost' }).catch(e => { window.__savedErr3 = e.message; }); });
+await step(5000);
+const lost = await p.evaluate(() => { renderHealth(); badges(); const nb = document.getElementById('nb-health'); return { toast: (document.getElementById('hq-savestate') || {}).textContent || '', err: window.__savedErr3 || '', txt: document.getElementById('page-health').textContent, badgeHidden: !nb || nb.hidden }; });
+ok('CN-120: a refused save says calmly that it was taken back, naming nothing behind the scenes', /taken back/.test(lost.toast) && !TECH.test(lost.toast) && lost.err, lost.toast);
+ok('CN-120: System Health has it as a Problem with the reason and the fix', /Needs Fixing/.test(lost.txt) && /taken back/.test(lost.txt) && /GitHub key/.test(lost.txt) && /Since /.test(lost.txt), lost.txt.slice(0, 600));
+ok('CN-120: the System Health count in the menu is hidden for staff other than Jonna', lost.badgeHidden, lost);
+const jon = await p.evaluate(() => { const s = window.ResourcesSession.current(); s.email = 'jcritchley@mba.org'; badges(); const nb = document.getElementById('nb-health'); const r = { shown: !!nb && !nb.hidden, n: nb && nb.textContent }; s.email = 'test@example.com'; badges(); return r; });
+ok('CN-120: Jonna sees the System Health count', jon.shown && +jon.n >= 1, jon);
+mode = 'ok';
+
 if (errs.length) { console.log('FAIL page errors: ' + errs.join(' | ')); bad++; }
-await b.close(); console.log(bad ? bad + ' failed' : 'All hourly-limit tests passed'); process.exit(bad ? 1 : 0);
+await b.close(); console.log(bad ? bad + ' failed' : 'All hourly-limit and quiet-problem tests passed'); process.exit(bad ? 1 : 0);
