@@ -88,7 +88,8 @@
 
    Saving: every save sends the version (sha) it last read. If someone else saved
    in between, the relay answers 409; the change is re-applied on top of theirs and
-   sent again. Other people's changes are re-read every minute while the page is open.
+   sent again. Other people's changes are re-read while the page is open: busy files every
+   2 minutes (3 when idle), the rest every 15, nothing in a hidden tab (see POLL_MS below).
 
    Sign-in is the shared resources.mismo.org sign-in (/assets/session.js). Who may
    open it, and who may save, is set per person in People & Access.
@@ -100,10 +101,19 @@
   var RELAY_URL = 'https://rgvdi67cg27o5kcmiytcqbqnrm0hmztx.lambda-url.us-east-1.on.aws';
   var PROJECT = 'elections-hq', TOOL = 'Leadership HQ';
   var PREVIEW = false;          /* see the header: false once Leadership HQ is switched on */
-  var POLL_MS = 60000, IDLE_POLL_MS = 180000, IDLE_AFTER = 10 * 60000, COOL_POLL_MS = 1800000;
+  /* How often an open tab re-reads files (CN-014 / CN-117, Nov 29, 2026): every app on the relay
+     shares one GitHub account and its 5,000 calls an hour. Busy files (the ones the forms, the
+     Outbox job or a colleague change while an election runs) every 2 minutes, 3 when nobody has
+     touched the tab for 10 minutes; everything else every 15 minutes; nothing in a hidden tab,
+     with one catch-up read of whatever fell due when it shows again. Was every file every minute. */
+  var POLL_MS = 120000, IDLE_POLL_MS = 180000, IDLE_AFTER = 10 * 60000, COOL_POLL_MS = 900000;
   /* collections whose documents each get a file of their own (the big synced ones) */
   var OWN = [];
-  function hot(name) { return name !== 'own-index'; }
+  var BUSY = ['votes', 'nomsubs', 'responses', 'outbox', 'outsent', 'nominations', 'nomreviews', 'voteflags', 'handvotes', 'mtpush'];
+  function hot(name) { return BUSY.indexOf(name) >= 0; }
+  /* GitHub's hourly limit: a rate-limit answer pauses every relay call from this page for
+     5 minutes, or until the reset time the answer gives; saves wait and go out then. */
+  var RATE_PAUSE_MS = 5 * 60000, pauseUntil = 0;
   var FLUSH_MS = 350, RETRY_MS = 8000;
   var MAX_FILE = 940000;        /* the relay takes at most 1,000,000 bytes a save */
 
@@ -138,6 +148,49 @@
   function parentOf(path) { var s = String(path).split('/'); return s.slice(0, -1).join('/'); }
   function idOf(path) { var s = String(path).split('/'); return s[s.length - 1]; }
 
+  /* ---------- GitHub's hourly limit ---------- */
+  function paused() { return now() < pauseUntil; }
+  function rateErr() { return err('RATE_LIMITED', 'GitHub\u2019s hourly limit for the save relay was reached', 429); }
+  function isRateLimit(httpStatus, b) {
+    b = b || {};
+    return httpStatus === 429 || b.error === 'RATE_LIMITED' || b.code === 'RATE_LIMITED' ||
+      /rate limit exceeded|exceeded a secondary rate limit/i.test(String(b.message || '') + ' ' + String(b.error || ''));
+  }
+  /* the reset time, if the answer gives one: reset / resetAt (epoch seconds, ms or a date),
+     retryAfter (seconds), or a Retry-After header */
+  function resetFrom(r, b) {
+    b = b || {};
+    var v = b.reset != null ? b.reset : (b.resetAt != null ? b.resetAt : (b.rateLimit && b.rateLimit.reset)), t = 0;
+    if (typeof v === 'number') t = v < 1e12 ? v * 1000 : v;
+    else if (typeof v === 'string' && v) t = /^\d+$/.test(v) ? (+v < 1e12 ? +v * 1000 : +v) : Date.parse(v);
+    var after = b.retryAfter != null ? +b.retryAfter : NaN;
+    if (!(after > 0) && r && r.headers) after = +(r.headers.get('Retry-After') || NaN);
+    if (!(t > 0) && after > 0) t = now() + after * 1000;
+    return t > 0 ? t : 0;
+  }
+  function pauseFor(r, b) {
+    var t = resetFrom(r, b);
+    /* the reset time it gives (kept between 30 seconds and 65 minutes away), otherwise 5 minutes */
+    var until = t ? Math.min(Math.max(t, now() + 30000), now() + 65 * 60000) : now() + RATE_PAUSE_MS;
+    if (until > pauseUntil) pauseUntil = until;
+    status.lastError = 'RATE_LIMITED';
+  }
+  function untilResume() { return Math.max(0, pauseUntil - now()) + 1000 + Math.random() * 4000; }
+  function resumeLabel() {
+    try { return new Date(pauseUntil).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; }
+  }
+  /* every call to the relay from this page goes through here, so one rate-limit answer pauses them all */
+  function relayFetch(url, opts) {
+    if (paused()) return Promise.reject(rateErr());
+    return fetch(url, opts).then(function (r) {
+      if (r.ok) return r;
+      return r.clone().json().catch(function () { return {}; }).then(function (b) {
+        if (isRateLimit(r.status, b)) { pauseFor(r, b); throw rateErr(); }
+        return r;
+      });
+    });
+  }
+
   /* ---------- talking to the relay ---------- */
   var status = { offline: false, lastError: '' };
   function net(method, name, body) {
@@ -145,7 +198,7 @@
     if (!tok) return Promise.reject(err('SIGNED_OUT', 'Not signed in', 401));
     var headers = { 'Authorization': 'Bearer ' + tok };
     if (body) headers['Content-Type'] = 'application/json';
-    return fetch(RELAY_URL + '/' + PROJECT + '/data/' + encodeURIComponent(name), {
+    return relayFetch(RELAY_URL + '/' + PROJECT + '/data/' + encodeURIComponent(name), {
       method: method, cache: 'no-store', headers: headers, body: body ? JSON.stringify(body) : undefined
     }).then(function (r) {
       status.offline = false;
@@ -156,7 +209,10 @@
         if (r.status === 401 && rs) { needSignIn(); }
         throw e;
       });
-    }, function () { status.offline = true; throw err('OFFLINE', 'Could not reach the relay', 0); });
+    }, function (e) {
+      if (e && e.code === 'RATE_LIMITED') throw e;
+      status.offline = true; throw err('OFFLINE', 'Could not reach the relay', 0);
+    });
   }
 
   /* ---------- files ---------- */
@@ -171,9 +227,16 @@
     if (f.own) return { doc: c.doc === undefined ? null : c.doc };
     return { docs: c.docs && typeof c.docs === 'object' ? c.docs : {} };
   }
+  /* a read that meets GitHub's hourly limit waits out the pause and reads again (nothing is shown as missing meanwhile) */
+  function getFile(name) {
+    return net('GET', name).catch(function (e) {
+      if (!(e && e.code === 'RATE_LIMITED')) throw e;
+      return new Promise(function (r) { setTimeout(r, untilResume()); }).then(function () { return getFile(name); });
+    });
+  }
   function load(f) {
     if (f.loading) return f.loading;
-    f.loading = net('GET', f.name).then(function (b) {
+    f.loading = getFile(f.name).then(function (b) {
       return { content: normalise(f, b && b.data), sha: (b && b.sha) || null };
     }, function (e) {
       /* the relay answers a missing file with {data:null}; a 404 means something else is
@@ -249,6 +312,7 @@
   }
   function schedule(f, ms) {
     if (f.timer) return;
+    var wait = (f.retryAt || 0) - now(); if (wait > ms) ms = wait;   /* a retry waits its turn */
     f.timer = setTimeout(function () { f.timer = null; flush(f); }, ms);
   }
   /* GitHub makes one commit to a branch at a time, so every save goes out after the
@@ -262,6 +326,7 @@
   }
   function flush(f) {
     if (f.flushing || !f.pending.length) return;
+    if ((f.retryAt || 0) > now()) { schedule(f, 0); return; }
     if (!(RS() && RS().token())) { f.waitingSignIn = true; needSignIn(); return; }
     f.flushing = true;
     var batch = f.pending.slice(), tries = 0;
@@ -271,7 +336,7 @@
         /* the relay saves files pretty-printed and can only read back a file under 1 MB, so the pretty size is what counts */
         if (JSON.stringify(next, null, 2).length > MAX_FILE) throw err('TOO_BIG', 'This part of Leadership HQ has grown too big to save in one piece.');
         return put(f.name, { content: next, sha: f.sha }).then(function (b) {
-          f.server = next; f.sha = (b && b.sha) || f.sha; f.loadedAt = now();
+          f.server = next; f.sha = (b && b.sha) || f.sha; f.loadedAt = now(); f.retryAt = 0;
           f.pending = f.pending.filter(function (op) { return batch.indexOf(op) < 0; }); f.view = null;
           batch.forEach(function (op) { op.res(); });
           notify(f, false);
@@ -293,10 +358,17 @@
       var transient = e && (e.code === 'OFFLINE' || e.status === 401 || e.code === 'SIGNED_OUT' ||
         (e.status >= 500 && e.code !== 'TOKEN' && e.code !== 'GITHUB' && e.code !== 'REJECTED') ||
         (e.code === 'GITHUB' && (e.gh >= 500 || !e.gh && /timed? ?out|ETIMEDOUT|ECONNRESET|fetch failed/i.test(e.message || ''))));
+      if (e && e.code === 'RATE_LIMITED') {
+        /* GitHub's hourly limit: the change stays on the page and goes out when the pause ends;
+           it is never taken back */
+        f.retryAt = now() + untilResume();
+        problem(e);
+        return;
+      }
       if (transient) {
         /* nothing is lost: the change stays queued and goes out once the relay is back */
         if (e.status === 401 || e.code === 'SIGNED_OUT') f.waitingSignIn = true;
-        else setTimeout(function () { schedule(f, 0); }, RETRY_MS);
+        else f.retryAt = now() + RETRY_MS;
         problem(e);
         return;
       }
@@ -455,7 +527,8 @@
   function poll(force) {
     if (!ready || !(RS() && RS().token())) return;
     if (PREVIEW && !force) return;          /* nothing changes in the preview copy */
-    if (!force && document.visibilityState === 'hidden') return;
+    if (document.visibilityState === 'hidden') return;
+    if (paused()) return;                   /* GitHub's hourly limit: wait it out */
     var idle = now() - lastActive > IDLE_AFTER;
     Object.keys(F).forEach(function (k) {
       var f = F[k];
@@ -467,7 +540,8 @@
     });
   }
   setInterval(function () { poll(false); }, 5000);
-  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') poll(true); });
+  /* one catch-up read when the tab shows again: whatever fell due while it was hidden */
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') poll(false); });
 
   /* ---------- who is signed in ----------
      The page stamps each change with the id it is given and shows the name that id
@@ -506,7 +580,8 @@
     TOKEN: 'The save relay\u2019s GitHub key was refused. It needs the elections-hq-data repository added to it.',
     GITHUB: 'GitHub refused the save. The save relay\u2019s GitHub key most likely doesn\u2019t include the elections-hq-data repository yet.',
     CONFIG_UNAVAILABLE: 'The save relay can\u2019t read its settings right now.',
-    OFFLINE: 'Leadership HQ couldn\u2019t reach the save relay. Check your connection.'
+    OFFLINE: 'Leadership HQ couldn\u2019t reach the save relay. Check your connection.',
+    RATE_LIMITED: 'GitHub\u2019s hourly limit for the save relay was reached. Leadership HQ waits and tries again by itself.'
   };
   /* The gate sits UNDER the shared sign-in box (session.js draws it at z-index 9500),
      so pressing Sign In shows that box on top rather than behind this card. */
@@ -608,6 +683,11 @@
       toast('A change didn\u2019t save (' + why + '). It has been taken back.', 'bad'); return;
     }
     troubled = true;
+    if (e && e.code === 'RATE_LIMITED') {
+      var at = resumeLabel();
+      toast('GitHub\u2019s hourly limit was reached. Your change is kept and will save shortly' + (at ? ' (about ' + at + ')' : '') + '.');
+      return;
+    }
     toast(e && (e.status === 401 || e.code === 'SIGNED_OUT') ? 'Sign in again to finish saving \u2014 nothing is lost.' : 'Not saved yet \u2014 trying again. Keep this tab open.', 'bad');
   }
   function saved() { if (troubled && !anyPending()) { troubled = false; toast('All changes saved.'); } }
@@ -621,7 +701,7 @@
   window.__hqMT = {
     load: function () {
       var rs = RS(), tok = rs && rs.token(); if (!tok) return Promise.resolve(null);
-      return fetch(RELAY_URL + '/meeting-trackers/data/feeds', { cache: 'no-store', headers: { 'Authorization': 'Bearer ' + tok } })
+      return relayFetch(RELAY_URL + '/meeting-trackers/data/feeds', { cache: 'no-store', headers: { 'Authorization': 'Bearer ' + tok } })
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (b) { var d = b && b.data && b.data.docs; return d ? (d['feeds/elections'] || null) : null; }, function () { return null; });
     },
@@ -633,7 +713,7 @@
       if (!tok) return Promise.reject(err('SIGNED_OUT', 'Sign in to resources.mismo.org first', 401));
       var url = RELAY_URL + '/meeting-trackers/data/leaders', H = { 'Authorization': 'Bearer ' + tok };
       var attempt = function (n) {
-        return fetch(url, { cache: 'no-store', headers: H }).then(function (r) {
+        return relayFetch(url, { cache: 'no-store', headers: H }).then(function (r) {
           return r.json().catch(function () { return {}; }).then(function (b) {
             if (!r.ok && r.status !== 404) throw err('HTTP_' + r.status, 'Meeting Trackers didn\u2019t answer (' + r.status + ')', r.status);
             var data = (b && b.data) || { docs: {} }; data.docs = data.docs || {};
@@ -641,7 +721,7 @@
             var at = new Date().toISOString();
             Object.keys(updates).forEach(function (gk) { doc.items[gk] = { list: updates[gk], by: by || 'Leadership HQ', at: at, src: 'Leadership HQ' }; });
             doc.updated = at; data.docs['leaders/all'] = doc;
-            return fetch(url, { method: 'PUT', cache: 'no-store', headers: { 'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ content: data, sha: (b && b.sha) || null }) })
+            return relayFetch(url, { method: 'PUT', cache: 'no-store', headers: { 'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ content: data, sha: (b && b.sha) || null }) })
               .then(function (w) { if (w.status === 409 && n < 5) return new Promise(function (ok) { setTimeout(ok, 400 * (n + 1)); }).then(function () { return attempt(n + 1); });
                 if (!w.ok) throw err('HTTP_' + w.status, 'Meeting Trackers refused the save (' + w.status + ')', w.status); return true; });
           });
@@ -659,10 +739,20 @@
       if (PREVIEW) return Promise.reject(err('PREVIEW', 'Preview: not published'));
       var rs = RS(), tok = rs && rs.token();
       if (!tok) return Promise.reject(err('SIGNED_OUT', 'Sign in to resources.mismo.org first', 401));
-      return fetch(RELAY_URL + '/elections-hq-public/commit', { method: 'POST', cache: 'no-store',
-        headers: { 'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ files: [{ path: path, content: JSON.stringify(obj, null, 2) }], message: 'Publish ' + path }) })
-        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (b) { if (!r.ok) throw err((b && b.error) || ('HTTP_' + r.status), (b && b.message) || ('The relay answered ' + r.status), r.status); return b; }); });
+      var send = function (n) {
+        return relayFetch(RELAY_URL + '/elections-hq-public/commit', { method: 'POST', cache: 'no-store',
+          headers: { 'Authorization': 'Bearer ' + ((RS() && RS().token()) || tok), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ files: [{ path: path, content: JSON.stringify(obj, null, 2) }], message: 'Publish ' + path }) })
+          .then(function (r) { return r.json().catch(function () { return {}; }).then(function (b) { if (!r.ok) throw err((b && b.error) || ('HTTP_' + r.status), (b && b.message) || ('The relay answered ' + r.status), r.status); return b; }); },
+            function (e) {
+              /* GitHub's hourly limit: keep it and publish when the pause ends */
+              if (!(e && e.code === 'RATE_LIMITED') || n >= 6) throw e;
+              var at = resumeLabel();
+              toast('GitHub\u2019s hourly limit was reached. This will publish shortly' + (at ? ' (about ' + at + ')' : '') + '; keep this tab open.');
+              return new Promise(function (ok) { setTimeout(ok, untilResume()); }).then(function () { return send(n + 1); });
+            });
+      };
+      return send(0);
     }
   };
 
@@ -686,7 +776,8 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', banner); else banner();
   window.__hqRelay = { files: F, place: place, poll: function () { poll(true); }, pending: anyPending, status: status,
     why: function () { return WHY[status.lastError] || status.lastError || ''; },
-    config: { RELAY_URL: RELAY_URL, PROJECT: PROJECT, POLL_MS: POLL_MS } };
+    paused: function () { return paused() ? pauseUntil : 0; },
+    config: { RELAY_URL: RELAY_URL, PROJECT: PROJECT, POLL_MS: POLL_MS, IDLE_POLL_MS: IDLE_POLL_MS, COOL_POLL_MS: COOL_POLL_MS, BUSY: BUSY.slice() } };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hookSession); else hookSession();
 })();
@@ -3361,9 +3452,10 @@ function attendOf(name, gname, year, gt){
 function attText(name,gname,gt){ const a=attendOf(name,gname,null,gt); if(!a||!a.held) return ""; return a.att==null?"":a.att+" of "+a.held+" meetings"; }
 function mtSynced(){ const m=(S.settings.mt||{}); return m.at? (m.live?"Live from Meeting Trackers":"Meeting Trackers as of "+fS(m.at.slice(0,10))) : "Not linked to Meeting Trackers yet"; }
 /* on resources.mismo.org: read Meeting Trackers' published feed through the relay */
-let MT_LIVE=false;
+let MT_LIVE=false, MT_TRIED=0;
 async function loadMtLive(){
-  if(!window.__hqMT || MT_LIVE) return; try{ const f=await window.__hqMT.load(); if(!f || !f.groups) return;
+  /* read once when Leadership HQ opens; if the feed isn't there, try again no sooner than 15 minutes (CN-117) */
+  if(!window.__hqMT || MT_LIVE || Date.now()-MT_TRIED<15*60000) return; MT_TRIED=Date.now(); try{ const f=await window.__hqMT.load(); if(!f || !f.groups) return;
     const o={}; f.groups.forEach(g=>{ const id="mt-"+mtKey(g.n); o[id]={id, name:g.n, type:g.t, archived:!!g.a, hold:!!g.h, facilitator:g.f||"", last:g.last||"", m:g.m||{}, co:g.co||{}, p:g.p||{}}; });
     S.mt=o; S.settings.mt={at:f.at||new Date().toISOString(), live:true}; MT_LIVE=true; schedule(); }catch(e){}
 }
@@ -3811,15 +3903,18 @@ function mtPushList(c){
   return Object.values(byG);
 }
 async function queueMtPush(c){ for(const e of mtPushList(c)) await put("mtpush",c.id+"__"+e.gk,Object.assign({cycle:c.id, status:"pending", queuedAt:new Date().toISOString()},e)); }
-let MTPUSHING=false;
+let MTPUSHING=false, MTPUSH_AFTER=0;
 async function pushMt(){
   if(MTPUSHING || !window.__hqMT || !window.__hqMT.saveLeaders || !CANWRITE) return;
+  /* after a miss, wait (5 minutes, or until GitHub's hourly limit resets) rather than trying on every redraw (CN-117) */
+  if(Date.now()<MTPUSH_AFTER) return;
   const pend=vals("mtpush").filter(x=>x.status==="pending"); if(!pend.length) return;
   MTPUSHING=true;
   try{ const up={}; pend.forEach(x=>{ up[x.gk]=x.list; }); await window.__hqMT.saveLeaders(up,"Leadership HQ");
     for(const x of pend) await patch("mtpush",x.id,{status:"done", doneAt:new Date().toISOString()});
     toast("Meeting Trackers leadership updated for "+plural(pend.length,"group"),4000);
-  }catch(e){ for(const x of pend) await patch("mtpush",x.id,{lastError:(e&&e.message)||"didn't save", triedAt:new Date().toISOString()}); }
+  }catch(e){ const p=window.__hqRelay&&window.__hqRelay.paused&&window.__hqRelay.paused(); MTPUSH_AFTER=Math.max(Date.now()+5*60000, p||0);
+    for(const x of pend) await patch("mtpush",x.id,{lastError:(e&&e.code==="RATE_LIMITED")?"Waiting for GitHub's hourly limit; sends again shortly":((e&&e.message)||"didn't save"), triedAt:new Date().toISOString()}); }
   MTPUSHING=false;
 }
 S.mtpush = S.mtpush || {};
@@ -3834,7 +3929,7 @@ resultsHtml = function(c){
   return h.replace('<div class="cb">', note+'<div class="cb">');
 };
 const _wireResults2 = wireResults;
-wireResults = function(el,c){ _wireResults2(el,c); const b=$("#rs-mt",el); if(b) b.onclick=async()=>{ await queueMtPush(c); await pushMt(); if(!window.__hqMT) toast("Queued. Meeting Trackers updates once Leadership HQ runs on resources.mismo.org",4500); }; };
+wireResults = function(el,c){ _wireResults2(el,c); const b=$("#rs-mt",el); if(b) b.onclick=async()=>{ await queueMtPush(c); MTPUSH_AFTER=0; await pushMt(); if(!window.__hqMT) toast("Queued. Meeting Trackers updates once Leadership HQ runs on resources.mismo.org",4500); }; };
 
 /* ======================= CHANGING DATES =======================
    Start Year sets every date the first time. After that any date can be moved, as often as needed.
@@ -5190,6 +5285,7 @@ const HELP=[
   ["Getting Started","Naming leads (appointments)",'<p>The <b>Areas of Focus</b> page (with a Task Forces tab) and the <b>Governance Committee</b> page show each group\'s leaders now and the people named for next year. Press <b>+ Name a Lead</b>, or <b>Propose Current Leaders</b> to carry today\'s chairs forward as proposed leads. Open a person to mark them <b>Ratified</b> (or Declined). Each Business Domain\'s Care and Feeding Lead and reps are on the Business Domains page, under Named by the Chairs.</p><p>When they\'re ratified, press <b>Apply Ratified to the Roster</b>: they go on the Leadership Roster for the year, this year\'s leaders of those groups roll off, and everyone new appears on Onboarding. Every lead is still tracked, on the roster and on the website, even without an election.</p>'],
   ["Getting Started","Changing dates",'<p>Open <b>Dates and Forms</b> on any election, or click a date on its timeline, and move anything, as often as you need. As you type, anything out of order, on a weekend or MISMO holiday, or squeezing nominations or voting too short is flagged.</p><p>When you save, Leadership HQ lists what the change touches, each with a tick box, and only what you tick moves: the later steps that would now be out of order, tasks due on the old date, Outbox drafts (their send date and the dates written in them), the same date for the Business Domains or Areas of Focus, and the nomination form\'s open and close dates. Terms Begin and Orientation never move on their own. Emails already sent with the old date are listed so you can send a correction.</p>'],
   ["How It\'s Connected","Where Leadership HQ lives",'<p>Leadership HQ runs at <b>resources.mismo.org/leadership-hq/</b> (the old address /elections-hq/ forwards here) with the shared resources.mismo.org sign-in. Who can open it and who can change things is set per person in <b>People &amp; Access</b> (Admin and Staff change anything; View is read-only).</p><ul><li>The page is in the public GitHub repository <b>GitMISMO/leadership-hq</b>. It holds no records.</li><li>Every record is in the private repository <b>GitMISMO/elections-hq-data</b>, read and saved through the resources.mismo.org save relay (project <b>elections-hq</b>). Every save is a commit, so there is history.</li><li>What the public forms need (the open seats, and each ballot\'s confirmed nominees) is published to <b>GitMISMO/elections-hq</b>, <b>slates/</b> (served at /elections-hq/slates/, next to the forwarding page) through a second relay project, <b>elections-hq-public</b>, which can write nothing else.</li><li>Leadership HQ is listed in <b>assets/tools.json</b> (Planning) and the relay\'s <b>_internal/projects.json</b> in GitMISMO.github.io.</li></ul><p>The copy in Claude is a backup; work in the resources.mismo.org one.</p>'],
+  ["How It\'s Connected","Seeing others\' changes, and GitHub\'s hourly limit",'<p>While Leadership HQ is open it checks for other people\'s changes by itself: ballots, nominations, nominee answers, reviews and the Outbox every 2 minutes (every 3 if you haven\'t touched the page for 10 minutes), and everything else every 15 minutes. A tab you can\'t see checks nothing, and catches up as soon as you come back to it.</p><p>Every MISMO tool on the save relay shares one GitHub account, which allows 5,000 calls an hour. If that runs out, Leadership HQ pauses for 5 minutes (or until the time GitHub gives) and says <b>Your change is kept and will save shortly</b>. Nothing is lost or taken back: keep the tab open and it saves by itself when the pause ends.</p>'],
   ["How It\'s Connected","Meeting Trackers",'<p>Meeting Trackers is the source of truth for which groups are active and for attendance. Leadership HQ holds a snapshot of every group, the meetings held each year, and each leader\'s attendance, shown on the Leadership Roster and beside each person serving now. A small script in Meeting Trackers can keep it current every day (not switched on yet).</p><p><b>Elected leaders go back to Meeting Trackers.</b> When you apply the results for a Business Domain or Area of Focus, the new Chair, Vice Chair or Co-Chairs are written into Meeting Trackers\' Workgroup Leadership, marked "Leadership HQ". Care and Feeding Leads stay in Leadership HQ. Anything that couldn\'t be sent waits and can be sent again from the results panel. Whoever applies results needs Meeting Trackers access too.</p><p>Voting in Business Domain elections is one vote per member company, cast by its MVR, in every domain.</p>'],
   ["How It\'s Connected","The public forms",'<p>Three pages on resources.mismo.org, in the website\'s look (the Home page hero; no menu, search or log in until the new site launches, and the logo and footer links aren\'t linked):</p><ul><li><b>forms/elections/nominate/</b>: anyone can nominate. It reads the open seats from slates/nominate.json and opens and closes itself on the nomination dates.</li><li><b>forms/elections/confirm/</b>: the personal link each nominee gets to say yes or no.</li><li><b>forms/elections/ballot/</b>: the ballot, built from the confirmed nominees once you press Publish for that election.</li></ul><p>Each form posts to its Power Automate flow, which files the entry in elections-hq-data. Change the open and close dates in Dates and Forms; the form follows them.</p>'],
   ["How It\'s Connected","Power Automate flows",'<p>Two Power Automate flows, owned by your account, connect the forms and the Outbox to the records. Neither holds a GitHub key: GitHub\'s own workflows in elections-hq-data do the saving.</p><ul><li><b>Leadership HQ - Forms</b>: the nomination, confirmation and ballot pages post to it. It hands each entry to GitHub, and the <b>Leadership HQ form entries</b> workflow files it: nominations in <b>nomsubs</b>, nominee answers in <b>responses</b>, ballots in <b>votes</b>. A ballot is never changed; your decisions sit beside it in voteflags.</li><li><b>Leadership HQ - Send Email</b>: the <b>Leadership HQ Outbox</b> workflow runs right away whenever the Outbox changes, and once an hour on weekdays for anything set to Send Automatically. It sends what you pressed Send on, and on its date (weekdays 9 to 5 Eastern) anything set to Send Automatically, through this flow, then records each one in <b>outsent</b>. Posts to MISMO Connect and emails to MBA Legal go from your mailbox; everything else from the elections mailbox. Files attached to a message (like the certification count) go with it. Nothing is sent twice, and a draft is never sent.</li></ul><p>Each flow\'s address is pasted once on <b>Public Forms</b>, under Flow Addresses. The forms\' address is published for the forms; the send address stays private.</p>'],

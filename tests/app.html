@@ -2686,9 +2686,10 @@ function attendOf(name, gname, year, gt){
 function attText(name,gname,gt){ const a=attendOf(name,gname,null,gt); if(!a||!a.held) return ""; return a.att==null?"":a.att+" of "+a.held+" meetings"; }
 function mtSynced(){ const m=(S.settings.mt||{}); return m.at? (m.live?"Live from Meeting Trackers":"Meeting Trackers as of "+fS(m.at.slice(0,10))) : "Not linked to Meeting Trackers yet"; }
 /* on resources.mismo.org: read Meeting Trackers' published feed through the relay */
-let MT_LIVE=false;
+let MT_LIVE=false, MT_TRIED=0;
 async function loadMtLive(){
-  if(!window.__hqMT || MT_LIVE) return; try{ const f=await window.__hqMT.load(); if(!f || !f.groups) return;
+  /* read once when Leadership HQ opens; if the feed isn't there, try again no sooner than 15 minutes (CN-117) */
+  if(!window.__hqMT || MT_LIVE || Date.now()-MT_TRIED<15*60000) return; MT_TRIED=Date.now(); try{ const f=await window.__hqMT.load(); if(!f || !f.groups) return;
     const o={}; f.groups.forEach(g=>{ const id="mt-"+mtKey(g.n); o[id]={id, name:g.n, type:g.t, archived:!!g.a, hold:!!g.h, facilitator:g.f||"", last:g.last||"", m:g.m||{}, co:g.co||{}, p:g.p||{}}; });
     S.mt=o; S.settings.mt={at:f.at||new Date().toISOString(), live:true}; MT_LIVE=true; schedule(); }catch(e){}
 }
@@ -3136,15 +3137,18 @@ function mtPushList(c){
   return Object.values(byG);
 }
 async function queueMtPush(c){ for(const e of mtPushList(c)) await put("mtpush",c.id+"__"+e.gk,Object.assign({cycle:c.id, status:"pending", queuedAt:new Date().toISOString()},e)); }
-let MTPUSHING=false;
+let MTPUSHING=false, MTPUSH_AFTER=0;
 async function pushMt(){
   if(MTPUSHING || !window.__hqMT || !window.__hqMT.saveLeaders || !CANWRITE) return;
+  /* after a miss, wait (5 minutes, or until GitHub's hourly limit resets) rather than trying on every redraw (CN-117) */
+  if(Date.now()<MTPUSH_AFTER) return;
   const pend=vals("mtpush").filter(x=>x.status==="pending"); if(!pend.length) return;
   MTPUSHING=true;
   try{ const up={}; pend.forEach(x=>{ up[x.gk]=x.list; }); await window.__hqMT.saveLeaders(up,"Leadership HQ");
     for(const x of pend) await patch("mtpush",x.id,{status:"done", doneAt:new Date().toISOString()});
     toast("Meeting Trackers leadership updated for "+plural(pend.length,"group"),4000);
-  }catch(e){ for(const x of pend) await patch("mtpush",x.id,{lastError:(e&&e.message)||"didn't save", triedAt:new Date().toISOString()}); }
+  }catch(e){ const p=window.__hqRelay&&window.__hqRelay.paused&&window.__hqRelay.paused(); MTPUSH_AFTER=Math.max(Date.now()+5*60000, p||0);
+    for(const x of pend) await patch("mtpush",x.id,{lastError:(e&&e.code==="RATE_LIMITED")?"Waiting for GitHub's hourly limit; sends again shortly":((e&&e.message)||"didn't save"), triedAt:new Date().toISOString()}); }
   MTPUSHING=false;
 }
 S.mtpush = S.mtpush || {};
@@ -3159,7 +3163,7 @@ resultsHtml = function(c){
   return h.replace('<div class="cb">', note+'<div class="cb">');
 };
 const _wireResults2 = wireResults;
-wireResults = function(el,c){ _wireResults2(el,c); const b=$("#rs-mt",el); if(b) b.onclick=async()=>{ await queueMtPush(c); await pushMt(); if(!window.__hqMT) toast("Queued. Meeting Trackers updates once Leadership HQ runs on resources.mismo.org",4500); }; };
+wireResults = function(el,c){ _wireResults2(el,c); const b=$("#rs-mt",el); if(b) b.onclick=async()=>{ await queueMtPush(c); MTPUSH_AFTER=0; await pushMt(); if(!window.__hqMT) toast("Queued. Meeting Trackers updates once Leadership HQ runs on resources.mismo.org",4500); }; };
 
 /* ======================= CHANGING DATES =======================
    Start Year sets every date the first time. After that any date can be moved, as often as needed.

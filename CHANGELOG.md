@@ -2,6 +2,9 @@
 
 One line per change people would notice. Newest first.
 
+## November 29, 2026
+- Saves wait out GitHub's hourly limit instead of failing: if the save relay's shared GitHub account runs out of calls, Leadership HQ pauses for 5 minutes (or until GitHub's reset time), keeps the change on the page with a quiet line saying it will save shortly, and saves it then. Other people's changes are checked less often: ballots, nominations, answers, reviews and the Outbox every 2 minutes (3 when idle; was every minute), everything else every 15 minutes, nothing in a hidden tab, with one catch-up when you come back. About 80% fewer calls per open tab (CN-117).
+
 ## November 26, 2026
 - Masthead matches the other MISMO tools: the same bar, logo box, divider and name as Certification Management, so the MISMO logo sits in the same spot in every tool (bar now 68px; the left menu, record panel and Help menu line up under it). The old December hat is gone; the shared /assets/holiday.js handles December for every tool (CN-053).
 
