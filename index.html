@@ -1938,7 +1938,7 @@ var EF = (function(){
         box.innerHTML='<div class="field"><label for="ef-group">'+gl+'</label><select id="ef-group" name="group" required><option value="">Choose one</option>'+opts+'</select></div><div class="field" id="ef-posf"><label for="ef-pos">Position</label><select id="ef-pos" name="seat" required><option value="">Choose the '+gl+' first</option></select></div>';
         var g=box.querySelector("#ef-group"), p=box.querySelector("#ef-pos"), pf=box.querySelector("#ef-posf");
         g.onchange=function(){ var gg=x.groups.filter(function(z){ return z.name===g.value; })[0]; var ps=gg?gg.positions:[];
-          p.innerHTML=(ps.length===1?'':'<option value="">Choose one</option>')+ps.map(function(s){ return '<option value="'+e(s.seat)+'">'+e(s.position)+'</option>'; }).join(""); pf.hidden=ps.length===1; };
+          p.innerHTML=(ps.length===1?'':'<option value="">Choose one</option>')+ps.map(function(s){ return '<option value="'+e(s.seat)+'">'+e(s.position)+'</option>'; }).join("")+(x.type==="domain"&&ps.length===2?'<option value="'+e(ps[0].seat)+'|either">Either Role</option>':""); pf.hidden=ps.length===1; };
         pf.hidden=x.type==="aof"; }
       else if(x.type==="board"){ fs.hidden=false; box.innerHTML='<div class="field"><label for="ef-bseat">Kind of company</label><select id="ef-bseat" name="seatCat"><option value="">Choose one</option>'+(x.boardSeats||[]).map(function(s){ return '<option>'+e(s)+'</option>'; }).join("")+'</select></div>'; }
       else if((x.seats||[]).length>1){ fs.hidden=false; box.innerHTML='<div class="field"><label for="ef-pos">Seat</label><select id="ef-pos" name="seat" required><option value="">Choose one</option>'+x.seats.map(function(s){ return '<option value="'+e(s.seat)+'">'+e(s.position)+'</option>'; }).join("")+'</select></div>'; }
@@ -1958,7 +1958,7 @@ var EF = (function(){
       if(miss.length) return void(er.textContent="Please fill in every field marked as needed.");
       if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(val(f,"email")) || (!self && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(val(f,"byEmail")))) return void(er.textContent="Check the email address.");
       if(!val(f,"ack")) return void(er.textContent="Please tick the box before sending.");
-      var rec={id:id("ns"), kind:"nomination", cycle:cy, type:x.type, group:val(f,"group"), seat:val(f,"seat"), seatCat:val(f,"seatCat"),
+      var rec={id:id("ns"), kind:"nomination", cycle:cy, type:x.type, group:val(f,"group"), seat:val(f,"seat").split("|")[0], either:/\|either$/.test(val(f,"seat")), seatCat:(/\|either$/.test(val(f,"seat"))?"Either Role":val(f,"seatCat")),
         nominee:{first:val(f,"first"), last:val(f,"last"), email:val(f,"email"), company:val(f,"company"), title:val(f,"title")},
         self:self, nominator: self?null:{name:val(f,"byFirst")+" "+val(f,"byLast"), email:val(f,"byEmail"), company:val(f,"byCompany")},
         aware: self?"yes":(radio(f,"aware")||"no"), statement:val(f,"statement"), submittedAt:new Date().toISOString(),
@@ -2571,7 +2571,7 @@ function openNomination(id, preset){
     {k:"notes",label:"Notes",type:"textarea",rows:3}
   ];
   openPane({eye:"Nomination"+(n.source==="form"?" · from the form":""), title:id?fullName(n):"New Nomination", data:n, fields,
-    top: sub? '<div class="note" style="margin-bottom:10px">Came in through the public form on '+esc(fL((sub.submittedAt||"").slice(0,10)))+'.</div>':'',
+    top: sub? '<div class="note" style="margin-bottom:10px">Came in through the public form on '+esc(fL((sub.submittedAt||"").slice(0,10)))+'.'+(n.either?' They said either role is fine, so pick Chair or Vice Chair under Seat.':'')+'</div>':'',
     after:b=>{ const cs=$("#f-cycle",b), se=$("#f-seat",b); cs.onchange=()=>{ se.innerHTML='<option value="">Pick a seat</option>'+seatOptions(cs.value).map(([k,l])=>'<option value="'+esc(k)+'">'+esc(l)+'</option>').join(""); }; },
     buttons:[{label:"Confirmed: Put on the Ballot", run:async v=>{ v.status="confirmed"; v.aware="yes"; await saveNom(n,nid,v); toast("On the ballot"); closePane(true); }}],
     save:async v=>{ await saveNom(n,nid,v); },
@@ -2741,7 +2741,7 @@ async function acceptSub(x){
   if(c && c.type==="board"){
     await put("nominations",nid,{cycle:x.cycle, stage:"prospect", status:"received", source:"form", subId:x.id, first:n.first, last:n.last, email:n.email, company:n.company, title:n.title, seatCat:x.seatCat||"", notes:(x.statement||"")+(x.self?"":" (recommended by "+((x.nominator||{}).name||"")+")"), receivedAt:x.submittedAt});
   } else {
-    await put("nominations",nid,{cycle:x.cycle, seat:x.seat, status:"received", source:"form", subId:x.id, first:n.first, last:n.last, email:n.email, company:n.company, title:n.title, aware:x.aware||"no", member:"check", statement:x.statement||"", self:!!x.self, nominator:x.nominator||null, receivedAt:x.submittedAt});
+    await put("nominations",nid,{cycle:x.cycle, seat:x.seat, either:!!(x.either||x.seatCat==="Either Role"), status:"received", source:"form", subId:x.id, first:n.first, last:n.last, email:n.email, company:n.company, title:n.title, aware:x.aware||"no", member:"check", statement:x.statement||"", self:!!x.self, nominator:x.nominator||null, receivedAt:x.submittedAt});
   }
   await put("nomreviews",x.id,{decision:"accepted", nomination:nid, at:new Date().toISOString()});
   toast("Accepted · "+fullName(n));
@@ -3288,9 +3288,9 @@ function renderNoms(){
   const all=vals("nominations").filter(n=>ids.has(n.cycle) && matchQ(q,fullName(n),n.company,(S.seats[n.seat]||{}).group));
   const spam=vals("nomreviews").filter(r=>r.decision==="spam" && ids.has((S.nomsubs[r.id]||{}).cycle)).length;
   const seatTxt=n=>{ const s=S.seats[n.seat]; const c=S.cycles[n.cycle]; return (c?TYPES[c.type].short+" · ":"")+(s?seatLabel(s):""); };
-  const ncard=n=>'<div class="kcard" data-kid="'+esc(n.id)+'" data-on="'+esc(n.id)+'" draggable="true"><b>'+esc(fullName(n))+'</b><small>'+esc(n.company||"")+'</small><div class="kt"><span class="chip k">'+esc(seatTxt(n))+'</span>'+(n.status==="received"&&n.aware!=="yes"?'<span class="note">not confirmed</span>':'')+(n.member==="no"?'<span class="chip changes">Not a member</span>':'')+'</div></div>';
+  const ncard=n=>'<div class="kcard" data-kid="'+esc(n.id)+'" data-on="'+esc(n.id)+'" draggable="true"><b>'+esc(fullName(n))+'</b><small>'+esc(n.company||"")+'</small><div class="kt"><span class="chip k">'+esc(seatTxt(n))+'</span>'+(n.either?'<span class="chip review">Open to Either Role</span>':'')+(n.status==="received"&&n.aware!=="yes"?'<span class="note">not confirmed</span>':'')+(n.member==="no"?'<span class="chip changes">Not a member</span>':'')+'</div></div>';
   const icard=x=>{ const n=x.nominee||{}; const fl=subFlags(x); const s=S.seats[x.seat]; const c=S.cycles[x.cycle]; const sp=fl.flags.some(([l])=>/spam/i.test(l));
-    return '<div class="kcard'+(sp?" spam":fl.flags.length?" flag":"")+'" data-kid="'+esc(x.id)+'" draggable="true"><b>'+esc(fullName(n)||"(no name)")+'</b><small>'+esc(n.company||"")+'</small><small>'+esc((c?TYPES[c.type].short+" · ":"")+(s?seatLabel(s):(x.group||"")))+'</small><small>'+esc(x.self?"Self-nomination":"By "+((x.nominator||{}).name||""))+' · '+esc(fS(localDay(x.submittedAt)))+'</small>'+
+    return '<div class="kcard'+(sp?" spam":fl.flags.length?" flag":"")+'" data-kid="'+esc(x.id)+'" draggable="true"><b>'+esc(fullName(n)||"(no name)")+'</b><small>'+esc(n.company||"")+'</small><small>'+esc((c?TYPES[c.type].short+" · ":"")+(s?((x.either||x.seatCat==="Either Role")?seatLabel(s).replace(/[^·]*$/," Either Role").trim():seatLabel(s)):(x.group||"")))+'</small><small>'+esc(x.self?"Self-nomination":"By "+((x.nominator||{}).name||""))+' · '+esc(fS(localDay(x.submittedAt)))+'</small>'+
       (fl.flags.length?'<div class="kt">'+fl.flags.map(([l,k])=>'<span class="chip '+k+'">'+esc(l)+'</span>').join("")+'</div>':'')+
       '<div class="kacts"><button class="btn sm pri" type="button" data-acc="'+esc(x.id)+'">Accept</button><button class="btn sm" type="button" data-rv="'+esc(x.id)+'|duplicate">Duplicate</button><button class="btn sm danger" type="button" data-rv="'+esc(x.id)+'|spam">Spam</button></div></div>'; };
   const by=st=>all.filter(n=>st.includes(n.status)).sort((a,b)=>byName(seatTxt(a),seatTxt(b))||byName(fullName(a),fullName(b))).map(ncard);
