@@ -1579,7 +1579,8 @@ tr.join td{background:color-mix(in srgb,var(--good-soft) 70%,transparent)}
 .kcol .kh .n{margin-left:auto;font-size:11.5px;color:var(--ink-3);font-weight:700}
 .kcol .kb{padding:8px;display:flex;flex-direction:column;gap:7px;overflow-y:auto;min-height:60px}
 .kcol .kmore{font-size:12px;color:var(--ink-3);padding:4px 4px 8px;text-align:center}
-.kcard{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:9px 10px;cursor:pointer;font-size:12.5px;display:flex;flex-direction:column;gap:3px}
+.kcard{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:9px 10px;cursor:pointer;font-size:12.5px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.kcard .chip{white-space:normal;max-width:100%;text-align:left}
 .kcard[draggable="true"]{cursor:grab}
 .kcard:hover{border-color:var(--navy-mid)}
 .kcard.dragging{opacity:.35}
@@ -3288,7 +3289,7 @@ function renderNoms(){
   const all=vals("nominations").filter(n=>ids.has(n.cycle) && matchQ(q,fullName(n),n.company,(S.seats[n.seat]||{}).group));
   const spam=vals("nomreviews").filter(r=>r.decision==="spam" && ids.has((S.nomsubs[r.id]||{}).cycle)).length;
   const seatTxt=n=>{ const s=S.seats[n.seat]; const c=S.cycles[n.cycle]; return (c?TYPES[c.type].short+" · ":"")+(s?seatLabel(s):""); };
-  const ncard=n=>'<div class="kcard" data-kid="'+esc(n.id)+'" data-on="'+esc(n.id)+'" draggable="true"><b>'+esc(fullName(n))+'</b><small>'+esc(n.company||"")+'</small><div class="kt"><span class="chip k">'+esc(seatTxt(n))+'</span>'+(n.either?'<span class="chip review">Open to Either Role</span>':'')+(n.status==="received"&&n.aware!=="yes"?'<span class="note">not confirmed</span>':'')+(n.member==="no"?'<span class="chip changes">Not a member</span>':'')+'</div></div>';
+  const ncard=n=>'<div class="kcard" data-kid="'+esc(n.id)+'" data-on="'+esc(n.id)+'" draggable="true"><b>'+esc(fullName(n))+'</b><small>'+esc(n.company||"")+'</small><div class="kt"><span class="chip k">'+esc(seatTxt(n))+'</span>'+(n.either?'<span class="chip review">Open to Either Role</span>':'')+(n.status==="received"&&n.aware!=="yes"&&!n.self?'<span class="chip review">Not Confirmed Yet</span>':'')+(n.member==="no"?'<span class="chip changes">Not a member</span>':'')+'</div></div>';
   const icard=x=>{ const n=x.nominee||{}; const fl=subFlags(x); const s=S.seats[x.seat]; const c=S.cycles[x.cycle]; const sp=fl.flags.some(([l])=>/spam/i.test(l));
     return '<div class="kcard'+(sp?" spam":fl.flags.length?" flag":"")+'" data-kid="'+esc(x.id)+'" draggable="true"><b>'+esc(fullName(n)||"(no name)")+'</b><small>'+esc(n.company||"")+'</small><small>'+esc((c?TYPES[c.type].short+" · ":"")+(s?((x.either||x.seatCat==="Either Role")?seatLabel(s).replace(/[^·]*$/," Either Role").trim():seatLabel(s)):(x.group||"")))+'</small><small>'+esc(x.self?"Self-nomination":"By "+((x.nominator||{}).name||""))+' · '+esc(fS(localDay(x.submittedAt)))+'</small>'+
       (fl.flags.length?'<div class="kt">'+fl.flags.map(([l,k])=>'<span class="chip '+k+'">'+esc(l)+'</span>').join("")+'</div>':'')+

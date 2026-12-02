@@ -2,6 +2,9 @@
 
 One line per change people would notice. Newest first.
 
+## December 2, 2026
+- Nomination cards: the seat tag wraps onto a second line instead of being cut off, so the whole Business Domain and position show. "Not confirmed" is now a "Not Confirmed Yet" tag, and it no longer shows on self-nominations (someone who nominates themselves has agreed to serve, the same rule as the public form). Nominations from the public form marked Either Role show that until a seat is picked.
+
 ## November 30, 2026
 - Background problems now show on System Health instead of pop-ups. Save messages are only about your own change, in calm words that never name GitHub, the save relay, flows, jobs or feeds ("Your change is kept and will save shortly", "That change didn't save, so it has been taken back"). What went wrong behind the scenes (a save that keeps retrying, GitHub's hourly limit, a refused save, a records file that couldn't be read, new leaders that didn't reach Meeting Trackers, an Aptify voter list that wasn't used, emails stuck in sending) is a Problem or Warning line on System Health with what's wrong, since when and what fixes it. The left menu's Saving line no longer shows technical reasons, the Voter Lists card no longer shows why a list wasn't used, and the System Health count in the menu shows only for Jonna (CN-120).
 
