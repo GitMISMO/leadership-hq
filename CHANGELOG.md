@@ -2,6 +2,9 @@
 
 One line per change people would notice. Newest first.
 
+## December 4, 2026
+- Nominations: pick a Business Domain to see only its nominations, and switch to By Domain for one row per domain with its Chair, Vice Chair and Either Role nominees and where each one stands (To Review, To Confirm, On the Ballot, or not going ahead). The domain buttons show how many nominations each has. Click a name to open it.
+
 ## December 2, 2026
 - Nomination cards: the seat tag wraps onto a second line instead of being cut off, so the whole Business Domain and position show. "Not confirmed" is now a "Not Confirmed Yet" tag, and it no longer shows on self-nominations (someone who nominates themselves has agreed to serve, the same rule as the public form). Nominations from the public form marked Either Role show that until a seat is picked.
 

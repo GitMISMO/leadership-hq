@@ -1581,6 +1581,7 @@ tr.join td{background:color-mix(in srgb,var(--good-soft) 70%,transparent)}
 .kcol .kmore{font-size:12px;color:var(--ink-3);padding:4px 4px 8px;text-align:center}
 .kcard{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:9px 10px;cursor:pointer;font-size:12.5px;display:flex;flex-direction:column;gap:3px;min-width:0}
 .kcard .chip{white-space:normal;max-width:100%;text-align:left}
+.dgt td{vertical-align:top;min-width:150px}.dgt .dgi{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:7px 0;border-bottom:1px dashed var(--border)}.dgt .dgi:first-child{padding-top:0}.dgt .dgi:last-child{border-bottom:0;padding-bottom:0}.dgt .dgi[data-on]{cursor:pointer}.dgt .dgi[data-on]:hover b{text-decoration:underline}.dgt .dgi small{color:var(--ink-3);font-size:11.5px}.dgt .dgi .chip{margin-top:2px}
 .kcard[draggable="true"]{cursor:grab}
 .kcard:hover{border-color:var(--navy-mid)}
 .kcard.dragging{opacity:.35}
@@ -3284,9 +3285,9 @@ function renderBoard(){
 function renderNoms(){
   const el=$("#page-noms"); const y=curYear();
   const cs=vals("cycles").filter(c=>+c.year===y && c.type!=="board");
-  const f=UI.nomType; const ids=new Set(cs.filter(c=>!f||c.type===f).map(c=>c.id)); const q=UI.nomQ;
-  const inbox=vals("nomsubs").filter(x=>ids.has(x.cycle) && !S.nomreviews[x.id] && matchQ(q,fullName(x.nominee||{}),(x.nominee||{}).company,x.group)).sort((a,b)=>(a.submittedAt||"")<(b.submittedAt||"")?1:-1);
-  const all=vals("nominations").filter(n=>ids.has(n.cycle) && matchQ(q,fullName(n),n.company,(S.seats[n.seat]||{}).group));
+  const f=UI.nomType; const ids=new Set(cs.filter(c=>!f||c.type===f).map(c=>c.id)); const q=UI.nomQ; const dm=UI.nomDom||"", nv=UI.nomView||""; const gOf=x=>((S.seats[x.seat]||{}).group)||x.group||""; const eith=x=>!!(x.either||x.seatCat==="Either Role");
+  const inbox=vals("nomsubs").filter(x=>(!dm||gOf(x)===dm)&&ids.has(x.cycle) && !S.nomreviews[x.id] && matchQ(q,fullName(x.nominee||{}),(x.nominee||{}).company,x.group)).sort((a,b)=>(a.submittedAt||"")<(b.submittedAt||"")?1:-1);
+  const all=vals("nominations").filter(n=>(!dm||gOf(n)===dm)&&ids.has(n.cycle) && matchQ(q,fullName(n),n.company,(S.seats[n.seat]||{}).group));
   const spam=vals("nomreviews").filter(r=>r.decision==="spam" && ids.has((S.nomsubs[r.id]||{}).cycle)).length;
   const seatTxt=n=>{ const s=S.seats[n.seat]; const c=S.cycles[n.cycle]; return (c?TYPES[c.type].short+" · ":"")+(s?seatLabel(s):""); };
   const ncard=n=>'<div class="kcard" data-kid="'+esc(n.id)+'" data-on="'+esc(n.id)+'" draggable="true"><b>'+esc(fullName(n))+'</b><small>'+esc(n.company||"")+'</small><div class="kt"><span class="chip k">'+esc(seatTxt(n))+'</span>'+(n.either?'<span class="chip review">Open to Either Role</span>':'')+(n.status==="received"&&n.aware!=="yes"&&!n.self?'<span class="chip review">Not Confirmed Yet</span>':'')+(n.member==="no"?'<span class="chip changes">Not a member</span>':'')+'</div></div>';
@@ -3295,10 +3296,26 @@ function renderNoms(){
       (fl.flags.length?'<div class="kt">'+fl.flags.map(([l,k])=>'<span class="chip '+k+'">'+esc(l)+'</span>').join("")+'</div>':'')+
       '<div class="kacts"><button class="btn sm pri" type="button" data-acc="'+esc(x.id)+'">Accept</button><button class="btn sm" type="button" data-rv="'+esc(x.id)+'|duplicate">Duplicate</button><button class="btn sm danger" type="button" data-rv="'+esc(x.id)+'|spam">Spam</button></div></div>'; };
   const by=st=>all.filter(n=>st.includes(n.status)).sort((a,b)=>byName(seatTxt(a),seatTxt(b))||byName(fullName(a),fullName(b))).map(ncard);
+  /* by Business Domain: a picker for the board, and a grid with one row per domain */
+  const dSeats=vals("seats").filter(s=>{ const c=S.cycles[s.cycle]; return c&&c.type==="domain"&&+c.year===y; });
+  const dCyc=new Set(dSeats.map(s=>s.cycle)); const doms=[...new Set(dSeats.map(s=>s.group))].filter(Boolean).sort(byName);
+  const poss=[...new Set(dSeats.map(s=>s.position))].filter(Boolean);
+  const dSubs=vals("nomsubs").filter(x=>dCyc.has(x.cycle)&&!S.nomreviews[x.id]&&matchQ(q,fullName(x.nominee||{}),(x.nominee||{}).company,gOf(x)));
+  const dNoms=vals("nominations").filter(n=>dCyc.has(n.cycle)&&matchQ(q,fullName(n),n.company,gOf(n)));
+  const domBar=doms.length&&(!f||f==="domain")?'<div class="toolbar">'+fbtns("nomView",[["","Board"],["grid","By Domain"]],nv)+'<span class="sp"></span>'+fbtns("nomDom",[["","Every Domain"]].concat(doms.map(d=>[d,d,dNoms.filter(n=>gOf(n)===d).length+dSubs.filter(x=>gOf(x)===d).length])),dm)+'</div>':'';
+  const showGrid=nv==="grid"&&!!domBar;
+  const NST={received:["To Confirm","review"],confirmed:["On the Ballot","ok"],declined:["Declined","ch"],withdrawn:["Withdrew","ch"],ineligible:["Not Eligible","ch"]};
+  const dItem=(nm,co,tag,id)=>'<div class="dgi"'+(id?' data-on="'+esc(id)+'"':'')+'><b>'+esc(nm||"(no name)")+'</b>'+(co?'<small>'+esc(co)+'</small>':'')+'<span class="chip '+tag[1]+'">'+esc(tag[0])+'</span></div>';
+  const dCell=(d,pos,either)=>{ const ss=new Set(dSeats.filter(s=>s.group===d&&(either||s.position===pos)).map(s=>s.id));
+    const a=dSubs.filter(x=>ss.has(x.seat)&&eith(x)===either).map(x=>dItem(fullName(x.nominee||{}),(x.nominee||{}).company,["To Review","wait"],""));
+    const b=dNoms.filter(n=>ss.has(n.seat)&&!!n.either===either).sort((p,r)=>byName(fullName(p),fullName(r))).map(n=>dItem(fullName(n),n.company,NST[n.status]||[n.status||"",'wait'],n.id));
+    const it=a.concat(b); return '<td>'+(it.length?it.join(""):'<span class="note">None yet</span>')+'</td>'; };
+  const hasE=dSubs.some(eith)||dNoms.some(n=>n.either);
+  const domGrid=showGrid?'<div class="card tw"><table class="t dgt"><thead><tr><th>Business Domain</th>'+poss.map(p=>'<th>'+esc(p)+'</th>').join("")+(hasE?'<th>Either Role</th>':'')+'</tr></thead><tbody>'+doms.filter(d=>!dm||d===dm).map(d=>'<tr><td><b>'+esc(d)+'</b></td>'+poss.map(p=>dCell(d,p,false)).join("")+(hasE?dCell(d,"",true):"")+'</tr>').join("")+'</tbody></table></div>':'';
   el.innerHTML=phead("Running the Elections","Nominations","Every nomination for "+y+" terms, from the form's inbox to the ballot. Drag a card to move it along.",yearPick("nm-y")+'<button class="btn" type="button" id="nm-add">+ Nomination</button><button class="btn" type="button" id="nm-csv">Download List</button>')+
     band(fL(T()), tile(inbox.length,"To Review","new form entries",{hot:inbox.length>0})+tile(all.filter(n=>n.status==="received").length,"To Confirm","nominee hasn't said yes yet")+tile(all.filter(n=>n.status==="confirmed").length,"On the Ballot","confirmed nominees")+tile(all.filter(n=>["declined","withdrawn","ineligible"].includes(n.status)).length,"Not Going Ahead","declined, withdrew or not eligible")+tile(spam,"Spam Caught","form entries set aside"))+
-    '<div class="toolbar">'+fbtns("nomType",[["","Every Election"],["domain","Business Domains"],["aof","Areas of Focus"],["goc","Governance Committee"]],f)+'<span class="sp"></span>'+findBox("nm-q",q,"Find a nominee or company")+'</div>'+
-    kanbanHtml("kb-noms",[{k:"inbox",label:"From the Form",color:"var(--warn)",cards:inbox.map(icard),empty:"Nothing new from the form"},{k:"received",label:"To Confirm",color:"var(--c1)",cards:by(["received"])},{k:"confirmed",label:"On the Ballot",color:"var(--good)",cards:by(["confirmed"])},{k:"out",label:"Not Going Ahead",color:"var(--ink-3)",cards:by(["declined","withdrawn","ineligible"]),limit:10}]);
+    '<div class="toolbar">'+fbtns("nomType",[["","Every Election"],["domain","Business Domains"],["aof","Areas of Focus"],["goc","Governance Committee"]],f)+'<span class="sp"></span>'+findBox("nm-q",q,"Find a nominee or company")+'</div>'+domBar+
+    (showGrid?domGrid+'<div hidden>':'<div>')+kanbanHtml("kb-noms",[{k:"inbox",label:"From the Form",color:"var(--warn)",cards:inbox.map(icard),empty:"Nothing new from the form"},{k:"received",label:"To Confirm",color:"var(--c1)",cards:by(["received"])},{k:"confirmed",label:"On the Ballot",color:"var(--good)",cards:by(["confirmed"])},{k:"out",label:"Not Going Ahead",color:"var(--ink-3)",cards:by(["declined","withdrawn","ineligible"]),limit:10}])+'</div>';
   wireYear(el,"nm-y"); wireF(el,renderNoms); wireFind2(el,"nm-q","nomQ",renderNoms);
   $("#nm-add",el).onclick=()=>openNomination(null,{cycle:(cyc(f||"aof")||{}).id});
   $$("[data-on]",el).forEach(r=>r.onclick=()=>openNomination(r.dataset.on));
