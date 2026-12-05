@@ -47,3 +47,8 @@ and can be re-sent from the results panel.
 Emails are drafted into `data/outbox.json` by the page and sent by the GitHub job Leadership HQ Outbox through the flow "Leadership HQ - Send Email" from
 elections@mismo.org, which records each send in `data/outsent.json`. Nominee answers arrive in
 `data/responses.json`. See GO-LIVE.md.
+
+Health (CN-180, Dec 5, 2026): Leadership HQ never emails Jonna about its own health. The GitHub job Leadership HQ Health Check
+(elections-hq-data `.github/workflows/health.yml`, `.github/health-check.mjs`) runs every 3 hours, works out System Health's checks
+from the records and writes `data/health-report.json` (only what isn't fine) for the Failure Watcher in GitMISMO/mismo-connections,
+which decides what reaches her. A failing GitHub job just fails; the watcher finds it. System Health in the page is unchanged.

@@ -2,6 +2,9 @@
 
 One line per change people would notice. Newest first.
 
+## December 5, 2026
+- Health alerts now go to the Failure Watcher, which emails Jonna only when she needs to approve something. Leadership HQ's GitHub jobs no longer email her when they fail; a new GitHub job, Leadership HQ Health Check, runs System Health's checks every 3 hours and writes them to data/health-report.json in elections-hq-data for the watcher. System Health in Leadership HQ is unchanged, and so is every email to anyone else (CN-180).
+
 ## December 4, 2026
 - Nominations: pick a Business Domain to see only its nominations, and switch to By Domain for one row per domain with its Chair, Vice Chair and Either Role nominees and where each one stands (To Review, To Confirm, On the Ballot, or not going ahead). The domain buttons show how many nominations each has. Click a name to open it.
 
