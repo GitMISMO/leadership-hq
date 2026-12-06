@@ -11,8 +11,12 @@ if (process.env.MISMO_BACK) BACK = fs.readFileSync(process.env.MISMO_BACK, 'utf8
 else { const r = await fetch(ORIGIN + '/assets/back.js'); if (!r.ok) { console.log('FAIL could not fetch the live /assets/back.js (' + r.status + ')'); process.exit(1); } BACK = await r.text(); }
 const APP = fs.readFileSync('tests/app.html', 'utf8');
 
+// CN-286 (Dec 6, 2026): the clock starts at a set moment (TEST_NOW to choose it) and runs on from there, so nothing
+// depends on the day the test runs
+const NOW = new Date(process.env.TEST_NOW || '2026-11-20T15:00:00Z');
 const b = await chromium.launch(); const p = await b.newPage(); const errs = [];
 p.on('pageerror', e => errs.push(e.message));
+await p.clock.install({ time: NOW }); await p.clock.resume();
 await p.route('**/*', r => {
   const u = r.request().url();
   if (u.startsWith(ORIGIN + '/assets/back.js')) return r.fulfill({ contentType: 'application/javascript', body: BACK });

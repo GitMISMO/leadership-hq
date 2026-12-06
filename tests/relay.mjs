@@ -26,7 +26,8 @@ const files = {}; let sha = 1; const log = []; let mode = 'ok';
 const b = await chromium.launch(); const ctx = await b.newContext(); const p = await ctx.newPage(); const errs = [];
 p.on('pageerror', e => errs.push(e.message));
 await p.addInitScript(() => { localStorage.setItem('resources:session', JSON.stringify({ token: 'test-token', expiresAt: new Date(Date.now() + 864e5).toISOString() })); });
-await p.clock.install({ time: new Date('2026-11-30T15:00:00Z') });
+// CN-286 (Dec 6, 2026): TEST_NOW chooses the fake clock's start, to prove the tests pass at a month-end or on Dec 31
+await p.clock.install({ time: new Date(process.env.TEST_NOW || '2026-11-30T15:00:00Z') });
 await p.route('**/*', async r => {
   const u = r.request().url(), m = r.request().method();
   if (u.startsWith(ORIGIN + '/assets/session.js')) return r.fulfill({ contentType: 'application/javascript', body: SESSION });

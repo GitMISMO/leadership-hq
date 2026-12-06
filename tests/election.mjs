@@ -2,8 +2,12 @@
 // without the sign-in) in a browser, and checks the counting rules. No real records are used.
 import { chromium } from 'playwright';
 import path from 'node:path';
+// CN-286 (Dec 6, 2026): the page's clock starts at a set moment and runs on from there, so no result depends on the day the test runs. TEST_NOW sets it
+// (e.g. TEST_NOW=2026-12-31T23:30:00-05:00) to prove the tests pass at a month-end or on Dec 31.
+const NOW = new Date(process.env.TEST_NOW || '2026-11-20T15:00:00Z');
 const b = await chromium.launch(); const p = await b.newPage(); const errs = [];
 p.on('pageerror', e => errs.push(e.message));
+await p.clock.install({ time: NOW }); await p.clock.resume();
 await p.addInitScript(() => { const store = {}; window.claude = { use: async k => k === 'db' ? { collection: c => ({ onSnapshot: cb => cb({ docs: [] }), doc: id => ({ set: async d => { store[c + '/' + id] = d; }, delete: async () => { delete store[c + '/' + id]; } }) }) } : null }; });
 await p.goto('file://' + path.resolve('tests/app.html')); await p.waitForTimeout(1500);
 const r = await p.evaluate(async () => {
@@ -88,6 +92,9 @@ const r = await p.evaluate(async () => {
   const hd = draftsFor(dc, RULES.find(r => r[0] === 'legalHeads' && r[1] === 'domain'))[0];
   const cd = draftsFor(dc, RULES.find(r => r[0] === 'certify' && r[1] === 'domain'));
   ok('Business Domain results have a heads-up and a request to certify for MBA Legal', hd && hd.to[0].email === 'legal@x.example' && /^Hi Justin/.test(hd.body) && /5 p\.m\. Eastern/.test(hd.body) && /December 21/.test(hd.body) && /December 22/.test(hd.body) && cd.length === 1 && /Business Domain/.test(cd[0].subject));
+  /* CN-286: storage watch, every records file against 716,800 bytes */
+  const st0 = healthChecks().find(c => c[1] === 'Storage'); S.mt.big = { id: 'big', blob: 'x'.repeat(720000) }; const st1 = healthChecks().find(c => c[1] === 'Storage'); delete S.mt.big;
+  ok('System Health watches every records file against 70% of 1 MB', st0 && st0[0] === 'ok' && st1 && st1[0] === 'bad' && /mt\.json is 70\d KB/.test(st1[2]));
   /* past elections, read-only */
   S.archive = { 'archive/2024-domain': { id: '2024-domain', cycle: '2024-domain', type: 'domain', year: 2024, final: true, finalBy: 'Jonna', dates: { results: '2023-12-07' }, results: [{ seat: 'Data · Chair', count: 1, elected: [{ name: 'Ann Lee', company: 'Bank A' }] }], counts: { votes: 3 }, file: 'arch-2024-domain', archivedAt: '2026-01-15T15:23:00Z' } };
   renderPast(); ok('past elections list what was archived', /2024/.test(document.querySelector('#page-past').textContent) && /3/.test(document.querySelector('#page-past').textContent));

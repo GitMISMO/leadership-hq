@@ -3,6 +3,7 @@
 One line per change people would notice. Newest first.
 
 ## December 6, 2026
+- System Health's Storage line checks every records file against 700 KB (70% of the save relay's 1 MB) instead of only the ballot and nomination files, and the 3-hourly Health Check checks every file in elections-hq-data the same way, failing (so the Failure Watcher sees it) when one is over. The tests now run on a set clock and pass at a month-end and on Dec 31 (CN-286).
 - Leadership HQ goes live only after its checks pass: the GitHub job Checks and Publish runs every check first and puts a change on resources.mismo.org/leadership-hq/ only if they all pass; otherwise the page stays as it was. It takes over once GitHub Pages' source is switched to GitHub Actions; until then GitHub still publishes each change itself (CN-235, elect-gate).
 - New DATA-INVENTORY.md: what personal data Leadership HQ holds, in which files, what counts as activity, how long it is kept (today: always) and how many people MISMO's retention rule would clear now (none). No data was changed (CN-235, elect-inventory).
 

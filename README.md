@@ -16,27 +16,26 @@ the nomination form. Leadership HQ publishes those through a second relay projec
 `elections-hq-public`, whose only writable folder is `slates/`.
 
 Switched on from the start (`PREVIEW` is `false`). The relay entries for `elections-hq` and
-`elections-hq-public` are already in `GitMISMO.github.io/_internal/projects.json`, and Leadership HQ
-is in `assets/tools.json` (Planning). The one remaining step is the save relay's GitHub key:
-add `elections-hq-data` and `elections-hq` to its repository list. Until then the page explains
-that in plain words instead of opening.
+`elections-hq-public` are in `GitMISMO.github.io/_internal/projects.json`, the save relay's GitHub key covers
+`elections-hq-data` and `elections-hq`, and Leadership HQ is in `assets/tools.json` (Planning).
 
 Who can do what (set per person in People & Access):
 - **Admin** and **Staff**: change anything.
 - **View**: read-only.
 
 The public forms go in the organization site, `GitMISMO.github.io/forms/elections/`
-(`nominate/`, `ballot/` and `confirm/`; ready in the setup package, not uploaded yet). Each posts to its own Power Automate flow, which files the entry
-in elections-hq-data: nominations in `data/nomsubs.json`, ballots in `data/votes.json`, shaped
-`{"docs": {"nomsubs/<id>": {...}}}`. Leadership HQ never writes those two files; staff decisions
+(`nominate/`, `ballot/` and `confirm/`; live). Each posts to the Power Automate flow "Leadership HQ - Forms", which fires the GitHub job
+Leadership HQ form entries in elections-hq-data to file the entry: nominations in `data/nomsubs.json`, nominee answers in `data/responses.json`,
+ballots in `data/votes.json`, shaped
+`{"docs": {"nomsubs/<id>": {...}}}`. Leadership HQ never writes those files; staff decisions
 go in `nomreviews` and `voteflags` beside them, so a ballot is never changed after it's cast.
 
 Before uploading a new copy of index.html, download the current one from GitHub first and make
 changes to that copy, so nothing that changed since is undone.
 
 Meeting Trackers is the source of truth for which groups are active and for attendance. Leadership HQ
-can read a daily summary (feeds/elections in meeting-trackers-data) once `elections-feed.js` is added
-to the meeting-trackers repository (not added yet).
+reads its summary (feeds/elections in meeting-trackers-data, read only) each time it opens on resources.mismo.org.
+Meeting Trackers also reads Leadership HQ's roster (read only) to keep each linked group's chairs and vice-chairs in step.
 
 When results are applied for a Business Domain or Area of Focus, Leadership HQ writes the new Chair,
 Vice Chair or Co-Chairs into Meeting Trackers' Workgroup Leadership (file `leaders`, document
@@ -46,12 +45,17 @@ and can be re-sent from the results panel.
 
 Emails are drafted into `data/outbox.json` by the page and sent by the GitHub job Leadership HQ Outbox through the flow "Leadership HQ - Send Email" from
 elections@mismo.org, which records each send in `data/outsent.json`. Nominee answers arrive in
-`data/responses.json`. See GO-LIVE.md.
+`data/responses.json`. Every email rule is set to I'll Send It, so nothing goes until Jonna presses Send. The weekly
+Aptify voter list arrives in the elections mailbox and is checked by the GitHub job Aptify voting reps (`data/voterpull.json`).
 
 Health (CN-180, Dec 5, 2026): Leadership HQ never emails Jonna about its own health. The GitHub job Leadership HQ Health Check
 (elections-hq-data `.github/workflows/health.yml`, `.github/health-check.mjs`) runs every 3 hours, works out System Health's checks
 from the records and writes `data/health-report.json` (only what isn't fine) for the Failure Watcher in GitMISMO/mismo-connections,
-which decides what reaches her. A failing GitHub job just fails; the watcher finds it. System Health in the page is unchanged.
+which decides what reaches her. A failing GitHub job just fails; the watcher finds it. Storage watch (CN-286, Dec 6, 2026): the Health Check
+lists any file in elections-hq-data over 716,800 bytes (70% of the relay's 1 MB) and fails, and System Health's Storage line checks every
+records file the same way. Emails, their send log, ballots and set-aside records don't grow forever in one file: Archive past elections
+moves each election's out two years on. Tests run on a set clock (TEST_NOW=2026-12-31T23:30:00-05:00 node tests/election.mjs to try
+another); every GitHub job here and in elections-hq-data uses its own repository's built-in key.
 
 How a change goes live (CN-235, elect-gate, Dec 6, 2026): commit to `main`. The GitHub job **Checks and Publish**
 (`.github/workflows/checks.yml`) runs every check first (scripts parse, no secrets, valid slates, made-up elections, the
