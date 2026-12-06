@@ -1,12 +1,15 @@
-# Automatic checks on every change to Leadership HQ: the page's scripts parse, nothing secret is in
-# the repository, the public ballot files are valid, made-up elections count correctly, and the browser's
-# Back button steps through pages and closes the right-hand panel (with the live /assets/back.js), and
-# saves wait out GitHub's hourly limit while files are re-read no more often than CN-117 allows, and
-# background problems go to System Health rather than pop-ups (CN-120).
-name: Checks
+# Checks every change to Leadership HQ, and publishes it to resources.mismo.org/leadership-hq/ only when every check
+# passes (CN-235, elect-gate, Dec 6, 2026; the same way as the Assessor Portal). GitHub Pages' source is GitHub Actions:
+# a change that fails a check is not published, and the live page stays as it was until a later change passes.
+# The checks: the page's scripts parse, nothing secret is in the repository, the public ballot files are valid,
+# made-up elections count correctly, the browser's Back button steps through pages and closes the right-hand panel
+# (with the live /assets/back.js), saves wait out GitHub's hourly limit while files are re-read no more often than
+# CN-117 allows, and background problems go to System Health rather than pop-ups (CN-120).
+name: Checks and Publish
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,3 +33,60 @@ jobs:
         run: node tests/back.mjs
       - name: Saves wait out GitHub's hourly limit; background problems show on System Health, not pop-ups (CN-120)
         run: node tests/relay.mjs
+
+  # Packaging and publishing are separate jobs, as in GitHub's own Pages workflow (and the Assessor Portal's): a re-run
+  # of a failed publish re-runs only the publish, with the one package already made. Only from main.
+  package:
+    needs: checks
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+    outputs:
+      mode: ${{ steps.mode.outputs.type }}
+    steps:
+      # Until GitHub Pages' source is switched to GitHub Actions (Settings → Pages; needs a repository admin), GitHub
+      # still publishes main itself and this job only notes that, without failing.
+      - name: Is GitHub Pages' source GitHub Actions?
+        id: mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          t=$(gh api "repos/${{ github.repository }}/pages" --jq .build_type || echo unknown)
+          echo "type=$t" >> "$GITHUB_OUTPUT"
+          if [ "$t" != "workflow" ]; then echo "::notice::GitHub Pages' source is '$t', not GitHub Actions: GitHub publishes main by itself, so this job doesn't. Switch Settings → Pages → Source to GitHub Actions to turn on publish-only-after-checks."; fi
+      - uses: actions/checkout@v4
+        if: ${{ steps.mode.outputs.type == 'workflow' }}
+      - uses: actions/configure-pages@v5
+        if: ${{ steps.mode.outputs.type == 'workflow' }}
+      - name: Package the page as it is in the repository (without the checking tools)
+        run: |
+          mkdir -p "$RUNNER_TEMP/site"
+          rsync -a --exclude '.git' --exclude '.github' --exclude 'node_modules' ./ "$RUNNER_TEMP/site/"
+          test -s "$RUNNER_TEMP/site/index.html"
+        if: ${{ steps.mode.outputs.type == 'workflow' }}
+      - uses: actions/upload-pages-artifact@v3
+        if: ${{ steps.mode.outputs.type == 'workflow' }}
+        with:
+          path: ${{ runner.temp }}/site
+
+  publish:
+    needs: package
+    if: ${{ needs.package.outputs.mode == 'workflow' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - name: Publish
+        id: deployment
+        uses: actions/deploy-pages@v4

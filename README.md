@@ -52,3 +52,14 @@ Health (CN-180, Dec 5, 2026): Leadership HQ never emails Jonna about its own hea
 (elections-hq-data `.github/workflows/health.yml`, `.github/health-check.mjs`) runs every 3 hours, works out System Health's checks
 from the records and writes `data/health-report.json` (only what isn't fine) for the Failure Watcher in GitMISMO/mismo-connections,
 which decides what reaches her. A failing GitHub job just fails; the watcher finds it. System Health in the page is unchanged.
+
+How a change goes live (CN-235, elect-gate, Dec 6, 2026): commit to `main`. The GitHub job **Checks and Publish**
+(`.github/workflows/checks.yml`) runs every check first (scripts parse, no secrets, valid slates, made-up elections, the
+Back button, the hourly limit and System Health) and publishes to resources.mismo.org/leadership-hq/ only if they all pass,
+the same way as the Assessor Portal. Once GitHub Pages' source is GitHub Actions, a change that fails a check is not put
+live: the page stays as it was until a later change passes. Until a repository admin switches Settings → Pages → Source
+to GitHub Actions (the automatic key can't), GitHub still publishes `main` by itself and the job just notes that. To publish again by hand: Actions → Checks and Publish →
+Run workflow. To roll back, revert the commit on `main`.
+
+Personal data: `DATA-INVENTORY.md` lists what personal data Leadership HQ holds, where, what counts as activity, how long
+it is kept and how many people MISMO's retention rule would clear (CN-235, elect-inventory).
