@@ -2,6 +2,10 @@
 
 One line per change people would notice. Newest first.
 
+## December 12, 2026
+- Errors on people's screens are now saved quietly (nothing is shown, nothing personal is kept) and the 3-hourly Health Check puts them in the health report for the Failure Watcher (CN-482, elect-errs)
+- Every page passes an automatic accessibility scan in the browser checks, and a change that fails it isn't published. Fixed what it found: low-contrast grey and amber text, the hidden side panel's buttons reachable by keyboard, and the task board now reachable by keyboard (CN-482, elect-a11y)
+
 ## December 6, 2026
 - System Health's Storage line checks every records file against 700 KB (70% of the save relay's 1 MB) instead of only the ballot and nomination files, and the 3-hourly Health Check checks every file in elections-hq-data the same way, failing (so the Failure Watcher sees it) when one is over. The tests now run on a set clock and pass at a month-end and on Dec 31 (CN-286).
 - Leadership HQ goes live only after its checks pass: the GitHub job Checks and Publish runs every check first and puts a change on resources.mismo.org/leadership-hq/ only if they all pass; otherwise the page stays as it was. It takes over once GitHub Pages' source is switched to GitHub Actions; until then GitHub still publishes each change itself (CN-235, elect-gate).

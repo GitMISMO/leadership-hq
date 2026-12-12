@@ -31,6 +31,12 @@ jobs:
           node tests/election.mjs
       - name: The browser's Back button
         run: node tests/back.mjs
+      - name: Every page passes an accessibility scan (CN-482, elect-a11y)
+        run: |
+          npm install --no-save --silent axe-core playwright@1.48.2
+          node tests/a11y.mjs
+      - name: Errors on people's screens are saved for the health report (CN-482, elect-errs)
+        run: node tests/pageerrs.mjs
       - name: Saves wait out GitHub's hourly limit; background problems show on System Health, not pop-ups (CN-120)
         run: node tests/relay.mjs
 

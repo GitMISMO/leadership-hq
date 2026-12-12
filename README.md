@@ -54,7 +54,7 @@ from the records and writes `data/health-report.json` (only what isn't fine) for
 which decides what reaches her. A failing GitHub job just fails; the watcher finds it. Storage watch (CN-286, Dec 6, 2026): the Health Check
 lists any file in elections-hq-data over 716,800 bytes (70% of the relay's 1 MB) and fails, and System Health's Storage line checks every
 records file the same way. Emails, their send log, ballots and set-aside records don't grow forever in one file: Archive past elections
-moves each election's out two years on. Tests run on a set clock (TEST_NOW=2026-12-31T23:30:00-05:00 node tests/election.mjs to try
+moves each election's out two years on. Page errors (CN-482, elect-errs, Dec 12, 2026): an error on someone's screen is saved quietly in `data/pageerrs.json` (what, where, how often, when; nothing personal; 5 new kinds a visit, 40 kept) and the Health Check lists any seen in the last 7 days as an amber "Errors on people’s screens" line. Accessibility (elect-a11y): the browser checks scan every page with axe-core (`tests/a11y.mjs`) and fail on any problem, so Checks and Publish won't publish one. Tests run on a set clock (TEST_NOW=2026-12-31T23:30:00-05:00 node tests/election.mjs to try
 another); every GitHub job here and in elections-hq-data uses its own repository's built-in key.
 
 How a change goes live (CN-235, elect-gate, Dec 6, 2026): commit to `main`. The GitHub job **Checks and Publish**

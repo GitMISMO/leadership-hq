@@ -821,8 +821,8 @@
   --navy:#0d314c; --sky:#74bfeb; --navy-deep:#06202f; --navy-mid:#14486e; --sky-soft:#a9d8f3; --sky-wash:#e4f2fb;
   --ground:#f1f6fa; --surface:#ffffff; --surface-2:#f6fafd; --surface-3:#e9f1f8; --sunk:#f6fafd;
   --border:#d5e2ed; --border-strong:#adc4d6; --rule:#e5eef5; --line:#e5eef5;
-  --ink:#0d314c; --ink-2:#456179; --ink-3:#7794aa;
-  --good:#0f7b5c; --bad:#b3372c; --warn:#a2701a;
+  --ink:#0d314c; --ink-2:#456179; --ink-3:#566f84;
+  --good:#0f7b5c; --bad:#b3372c; --warn:#7d5510;
   --good-soft:#e3f3ed; --bad-soft:#f8e6e4; --warn-soft:#f7eedc;
   --accent-soft:#e4f2fb;
   --c1:#2477b8; --c2:#eb6834; --c3:#1baf7a; --c4:#eda100; --c5:#e87ba4; --c6:#008300;
@@ -940,7 +940,7 @@ body.railmini .railnote{display:none}
 .hq nav button:focus-visible{outline:2px solid var(--sky);outline-offset:-2px}
 .hq nav .nbadge{margin-left:auto;font-size:10.5px;font-weight:700;min-width:20px;text-align:center;padding:1px 6px;border-radius:4px;background:rgba(255,255,255,.12);color:#fff}
 .hq nav .nbadge.hot{background:#c25a4f}
-.hq nav .navsep{font-size:9px;letter-spacing:.12em;text-transform:uppercase;font-weight:700;color:rgba(255,255,255,.42);padding:10px 10px 4px}
+.hq nav .navsep{font-size:9px;letter-spacing:.12em;text-transform:uppercase;font-weight:700;color:rgba(255,255,255,.7);padding:10px 10px 4px}
 body.railmini .hq nav .navsep{display:none}
 .hq .mast-right{margin-top:auto;display:flex;flex-direction:column;align-items:stretch;gap:1px;padding:8px 8px 10px;border-top:1px solid rgba(80,164,219,.2);flex:0 0 auto}
 .railnote{font-size:10.5px;color:rgba(255,255,255,.6);padding:4px 10px 6px;line-height:1.35}
@@ -1479,7 +1479,7 @@ tr.join td{background:color-mix(in srgb,var(--good-soft) 70%,transparent)}
 .recdrop{margin:12px 16px;padding:14px 16px;border:2px dashed var(--border);border-radius:6px;display:flex;flex-direction:column;gap:3px;background:var(--surface-2,transparent)}
 .recdrop b{font-size:14px}.recdrop span{font-size:13px;color:var(--ink-2)}
 .recdrop.over{border-color:var(--sky);background:var(--accent-soft)}
-.recdrop .lnk{color:var(--sky);text-decoration:underline;cursor:pointer}
+.recdrop .lnk{color:var(--navy-mid);text-decoration:underline;cursor:pointer}
 .recfiles{display:flex;flex-direction:column;gap:6px}
 .recfile{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid var(--border);border-radius:6px;padding:8px 10px}
 .recfile span{display:flex;flex-direction:column;min-width:0}.recfile small{color:var(--ink-3);font-size:12px}
@@ -1885,7 +1885,7 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
   <section class="page" id="page-help" hidden></section>
 </main>
 
-<aside class="pane" id="pane" aria-hidden="true" aria-labelledby="pane-title">
+<aside class="pane" id="pane" inert aria-hidden="true" aria-labelledby="pane-title">
   <div class="ph">
     <div><div class="pe" id="pane-eye"></div><h2 id="pane-title"></h2></div>
     <button class="btn sm x" id="pane-x" type="button">Close</button>
@@ -2205,7 +2205,7 @@ async function copyText(txt, label){
 }
 
 /* ================= the shared records ================= */
-const S = {cycles:{}, seats:{}, nominations:{}, nomsubs:{}, nomreviews:{}, votes:{}, voteflags:{}, tasks:{}, leaders:{}, groups:{}, voters:{}, comms:{}, slate:{}, onboard:{}, settings:{}, mt:{}, outbox:{}, outsent:{}, responses:{}, mailin:{}, mtpush:{}, appointments:{}, handvotes:{}, trash:{}};
+const S = {cycles:{}, seats:{}, nominations:{}, nomsubs:{}, nomreviews:{}, votes:{}, voteflags:{}, tasks:{}, leaders:{}, groups:{}, voters:{}, comms:{}, slate:{}, onboard:{}, settings:{}, mt:{}, outbox:{}, outsent:{}, responses:{}, mailin:{}, mtpush:{}, appointments:{}, handvotes:{}, trash:{}, pageerrs:{}};
 let DB=null, DL=null, LIVE=false, LOADED=new Set(), CANWRITE=true;
 function vals(c){ return Object.values(S[c]); }
 async function getClaude(){
@@ -2239,6 +2239,30 @@ async function put(col,id,data){
   S[col][id] = Object.assign({id}, clean); schedule();
   if(DB){ try{ await DB.collection(col).doc(id).set(clean); }catch(e){ toast("That change didn't save, so it has been taken back. Please try it again in a moment.", 6000); throw e; } }
 }
+/* CN-482 (elect-errs, Dec 12, 2026): an error on someone's screen is saved quietly as a page error (data/pageerrs.json) so the
+   Leadership HQ Health Check can list it in the health report for the Failure Watcher. Nothing is shown to the person; no
+   email, no record content, no names: only what failed, where, how often and when. At most 5 new ones per visit, 40 kept. */
+const PAGEERR={n:0,seen:{}};
+function pageErrId(s){ let h=5381; for(let i=0;i<s.length;i++) h=((h*33)^s.charCodeAt(i))>>>0; return "e"+h.toString(36); }
+function reportPageError(kind,msg,src,line){
+  try{
+    msg=String(msg||"").replace(/\s+/g," ").slice(0,300);
+    if(!msg || /ResizeObserver loop/i.test(msg) || /^Script error\.?$/i.test(msg) || !LIVE || !CANWRITE || !DB) return;
+    let where=""; try{ where=src? new URL(src,location.href).pathname.slice(-80):""; }catch(e){}
+    const id=pageErrId(kind+"|"+msg+"|"+where+"|"+(line||0));
+    if(PAGEERR.seen[id]) return; PAGEERR.seen[id]=1;
+    const old=S.pageerrs[id];
+    if(old && old.lastAt && Date.now()-Date.parse(old.lastAt)<6*3600000) return;
+    if(!old && (PAGEERR.n>=5 || Object.keys(S.pageerrs).length>=40)) return;
+    PAGEERR.n++;
+    const now=new Date().toISOString();
+    const d={kind,msg,where,line:line||0,page:(typeof TAB!=="undefined"&&TAB)||"",count:((old&&old.count)||0)+1,firstAt:(old&&old.firstAt)||now,lastAt:now,build:(typeof BUILD!=="undefined"&&BUILD&&BUILD.fp)||""};
+    S.pageerrs[id]=Object.assign({id},d);
+    DB.collection("pageerrs").doc(id).set(d).catch(()=>{});
+  }catch(e){}
+}
+window.addEventListener("error",ev=>reportPageError("error",ev&&ev.message,ev&&ev.filename,ev&&ev.lineno));
+window.addEventListener("unhandledrejection",ev=>{ const r=ev&&ev.reason; reportPageError("promise",(r&&(r.message||r.code))||String(r||""),"",0); });
 async function patch(col,id,part){ const cur=S[col][id]||{}; return put(col,id,Object.assign({},cur,part)); }
 async function remove(col,id){
   delete S[col][id]; schedule();
@@ -2401,13 +2425,13 @@ function openPane(cfg){
   (cfg.buttons||[]).forEach((x,i)=>{ f.querySelector('[data-pb="'+i+'"]').onclick=async()=>{ const v=readFields(cfg.fields); if(v===null) return; try{ await x.run(v); if(PANE) PANE.dirty=false; }catch(e){ const m=$("#pf-msg"); if(m && e && e.message) m.textContent=e.message; } }; });
   if(cfg.del){ const d=$("#pf-del"); d.onclick=async()=>{ if(d.dataset.sure){ try{ await cfg.del(); }catch(e){ const m=$("#pf-msg"); if(m) m.textContent=(e&&e.message)||"Couldn't do that."; delete d.dataset.sure; d.textContent=cfg.delLabel||"Delete"; return; } toast(cfg.delLabel==="Archive"?"Archived":(cfg.delDone||"Deleted")); closePane(true); } else { d.dataset.sure="1"; d.textContent="Press Again to "+(cfg.delLabel||"Delete"); setTimeout(()=>{ if(d){ delete d.dataset.sure; d.textContent=cfg.delLabel||"Delete"; } },3500); } }; }
   if(cfg.after) cfg.after(b);
-  const p=$("#pane"); p.classList.add("open"); p.setAttribute("aria-hidden","false"); if(window.MismoBack) MismoBack.check();
+  const p=$("#pane"); p.classList.add("open"); p.setAttribute("aria-hidden","false"); p.inert=false; if(window.MismoBack) MismoBack.check();
   b.scrollTop=0;
   setTimeout(()=>{ const first=b.querySelector("input:not([type=checkbox]):not([type=radio]),textarea,select"); if(first && !cfg.noFocus) try{ first.focus({preventScroll:true}); }catch(e){} },230);
 }
 function closePane(force){
   if(PANE && PANE.dirty && !force){ const m=$("#pf-msg"); if(m && !m.dataset.warned){ m.dataset.warned="1"; m.textContent="You have changes that aren't saved. Press Close again to leave without saving."; return; } }
-  PANE=null; const p=$("#pane"); p.classList.remove("open"); p.setAttribute("aria-hidden","true"); if(window.MismoBack) MismoBack.check();
+  PANE=null; const p=$("#pane"); p.classList.remove("open"); p.setAttribute("aria-hidden","true"); p.inert=true; if(window.MismoBack) MismoBack.check();
 }
 const CAL_SVG='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
 const GRIP='<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="5" cy="3" r="1.3"/><circle cx="11" cy="3" r="1.3"/><circle cx="5" cy="8" r="1.3"/><circle cx="11" cy="8" r="1.3"/><circle cx="5" cy="13" r="1.3"/><circle cx="11" cy="13" r="1.3"/></svg>';
@@ -2953,7 +2977,7 @@ const STATE_LEGEND='<span class="legend2"><span><i class="sw-gap"></i>No nominee
 
 /* ---------- boards (kanban) with drag and drop ---------- */
 function kanbanHtml(id, cols){
-  return '<div class="kanban" id="'+id+'" style="--cols:'+cols.length+(cols.length>5?';grid-template-columns:repeat('+cols.length+',minmax(160px,1fr))':'')+'">'+cols.map(c=>{ const lim=UI.kmore[id+c.k]?9999:(c.limit||30); const shown=c.cards.slice(0,lim);
+  return '<div class="kanban" id="'+id+'" tabindex="0" role="region" aria-label="Board of cards" style="--cols:'+cols.length+(cols.length>5?';grid-template-columns:repeat('+cols.length+',minmax(160px,1fr))':'')+'">'+cols.map(c=>{ const lim=UI.kmore[id+c.k]?9999:(c.limit||30); const shown=c.cards.slice(0,lim);
     return '<div class="kcol" data-kcol="'+esc(c.k)+'"><div class="kh"><i style="background:'+c.color+'"></i>'+esc(c.label)+'<span class="n">'+c.cards.length+'</span></div><div class="kb">'+(shown.join("")||'<div class="kmore">'+esc(c.empty||"Nothing here")+'</div>')+(c.cards.length>lim?'<button type="button" class="btn sm" data-kmore="'+esc(id+c.k)+'">Show '+(c.cards.length-lim)+' More</button>':'')+'</div></div>'; }).join("")+'</div>';
 }
 function wireKanban(el, id, onDrop){
