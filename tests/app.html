@@ -1790,12 +1790,16 @@ async function saveNom(n,nid,v){
 }
 
 /* ================= the ballot, as voters will see it ================= */
+/* ballot order (CN-584): last name, then first name, ignoring case; a one-piece name sorts by that piece */
+function byLast(a,b){ const k=n=>{ const f=(n.first||"").trim(), l=(n.last||"").trim(); if(l||f) return [l||f, l?f:""]; const p=String(n.name||"").trim().split(/\s+/); return [p.length>1?p.pop():p[0]||"", p.join(" ")]; };
+  const x=k(a), y=k(b); return byName(x[0],y[0]) || byName(x[1],y[1]); }
+function ballotNoms(seatId){ return onBallot(seatId).slice().sort(byLast); }
 function slateOf(c){
   /* what the public ballot shows: only nominees who've confirmed. Names, companies and statements only. */
   const ss=seatsOf(c).filter(s=>(s.round||1)===(c.round2?2:1));
   const groups={};
   ss.forEach(s=>{ const g=MULTI(c.type)?s.group:TYPES[c.type].name; (groups[g]=groups[g]||[]).push({id:s.id, position:s.position, count:+s.count||1,
-    nominees:onBallot(s.id).map(n=>({id:n.id, name:fullName(n), company:n.company||"", title:n.title||"", statement:n.statement||""}))}); });
+    nominees:ballotNoms(s.id).map(n=>({id:n.id, name:fullName(n), company:n.company||"", title:n.title||"", statement:n.statement||""}))}); });
   return {cycle:c.id, type:c.type, year:c.year, name:c.year+" "+TYPES[c.type].name+(c.round2?" Leadership":""), announce:cdate(c,"announce"), opens:cdate(c,c.round2?"leadNom":"ballotOpen"), mode:(c.forms||{}).ballot||"auto", closes:cdate(c,c.round2?"leadVote":"ballotClose"),
     groups:Object.keys(groups).sort(byName).map(g=>({name:g, seats:groups[g].sort((a,b)=>POSITIONS.indexOf(a.position)-POSITIONS.indexOf(b.position))}))};
 }
@@ -3679,7 +3683,7 @@ slateOf = function(c){
   const ss=seatsOf(c).sort((a,b)=>POSITIONS.indexOf(a.position)-POSITIONS.indexOf(b.position));
   return {cycle:c.id, type:"wg", year:c.year, name:c.group+" Leadership Election", announce:cdate(c,"announce"), opens:cdate(c,"ballotOpen"), closes:cdate(c,"ballotClose"),
     closesAt:wgClosesAt(c), closesLabel:fLong(cdate(c,"ballotClose"))+" at "+wgTimeLabel(c).replace(" ET"," Eastern"), mode:(c.forms||{}).ballot||"auto",
-    groups:[{name:c.group, seats:ss.map(s=>({id:s.id, position:s.position, count:+s.count||1, nominees:onBallot(s.id).map(n=>({id:n.id, name:fullName(n), company:n.company||"", title:n.title||"", statement:n.statement||""}))}))}]};
+    groups:[{name:c.group, seats:ss.map(s=>({id:s.id, position:s.position, count:+s.count||1, nominees:ballotNoms(s.id).map(n=>({id:n.id, name:fullName(n), company:n.company||"", title:n.title||"", statement:n.statement||""}))}))}]};
 };
 /* the Outbox: dates line and the results roll for these elections */
 const _datesForWG = datesFor;

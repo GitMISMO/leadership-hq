@@ -98,6 +98,13 @@ const r = await p.evaluate(async () => {
   /* past elections, read-only */
   S.archive = { 'archive/2024-domain': { id: '2024-domain', cycle: '2024-domain', type: 'domain', year: 2024, final: true, finalBy: 'Jonna', dates: { results: '2023-12-07' }, results: [{ seat: 'Data · Chair', count: 1, elected: [{ name: 'Ann Lee', company: 'Bank A' }] }], counts: { votes: 3 }, file: 'arch-2024-domain', archivedAt: '2026-01-15T15:23:00Z' } };
   renderPast(); ok('past elections list what was archived', /2024/.test(document.querySelector('#page-past').textContent) && /3/.test(document.querySelector('#page-past').textContent));
+  /* CN-584: nominees on a published ballot go by last name, then first name */
+  S.cycles['ord'] = { id: 'ord', type: 'domain', year: 2027, dates: {} };
+  S.seats = { 'ord__s': { id: 'ord__s', cycle: 'ord', group: 'Ord', position: 'Co-Chair', count: 1, round: 1 } };
+  const mk = (id, first, last, status) => ({ id, cycle: 'ord', seat: 'ord__s', status: status || 'confirmed', first, last });
+  S.nominations = { n1: mk('n1', 'Zoe', 'Adams'), n2: mk('n2', 'Adam', 'Young'), n3: mk('n3', 'bob', 'adams'), n4: mk('n4', 'Carl', 'Moore'), n5: mk('n5', 'Amy', 'Zed', 'received') };
+  const ordNames = slateOf(S.cycles['ord']).groups.flatMap(g => g.seats.flatMap(x => x.nominees.map(n => n.name))).join(',');
+  ok('ballot nominees sort by last name, then first name (CN-584)', ordNames === 'bob adams,Zoe Adams,Carl Moore,Adam Young');
   return res;
 });
 let bad = 0; for (const [k, v] of Object.entries(r)) { console.log(v ? 'ok  ' : 'FAIL', k); if (!v) bad++; }

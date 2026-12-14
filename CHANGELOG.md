@@ -2,6 +2,9 @@
 
 One line per change people would notice. Newest first.
 
+## December 14, 2026
+- The nominees on a published ballot are listed alphabetically by last name, then first name, so pressing Publish keeps the order voters see (CN-584). The Nominations lists inside Leadership HQ still go by first name.
+
 ## December 12, 2026
 - Errors on people's screens are now saved quietly (nothing is shown, nothing personal is kept) and the 3-hourly Health Check puts them in the health report for the Failure Watcher (CN-482, elect-errs)
 - Every page passes an automatic accessibility scan in the browser checks, and a change that fails it isn't published. Fixed what it found: low-contrast grey and amber text, the hidden side panel's buttons reachable by keyboard, and the task board now reachable by keyboard (CN-482, elect-a11y)
