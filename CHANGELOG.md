@@ -2,6 +2,9 @@
 
 One line per change people would notice. Newest first.
 
+## December 16, 2026
+- The Count shows the whole race on each Business Domain card: every nominee in every seat with a bar and their votes, the leader first and in green, with Tie and Unopposed marked. Details opens the seat-by-seat panel with Set Winner (Perry Williams, with Jonna's go-ahead for updates while she's away).
+
 ## December 14, 2026
 - The nominees on a published ballot are listed alphabetically by last name, then first name, so pressing Publish keeps the order voters see (CN-584). The Nominations lists inside Leadership HQ still go by first name.
 
