@@ -85,7 +85,7 @@ const r = await p.evaluate(async () => {
   S.settings.automation = {};
   const vr = await applyVoterPull(true);
   const keep = S.voters.keep;
-  ok('the Aptify list adds, updates and sets aside, keeping links and hand-added people', vr && vr.added === 1 && vr.updated === 1 && vr.removed === 1 && keep.code === 'KCODE' && keep.role === 'MVR' && keep.company === 'Z Bank' && !!S.voters.h && !S.voters.old && vals('voters').some(v => v.email === 'new@w.example' && v.code));
+  ok('CN-605: the weekly Aptify list is no longer applied, so the voter list stays as it is', vr === null && keep.code === 'KCODE' && keep.role === 'MVA' && keep.company === 'Z Old' && !!S.voters.h && !!S.voters.old && !vals('voters').some(v => v.email === 'new@w.example'));
   /* Business Domain results go to MBA Legal */
   S.settings.automation = { legal: { name: 'Justin Wiseman', email: 'legal@x.example' } };
   const dc = { id: 'dt', type: 'domain', year: 2027, closeTime: '17:00', dates: { ballotOpen: '2026-12-14', ballotClose: '2026-12-18', audit: '2026-12-21', certDue: '2026-12-22', announce: '2026-12-23' } };
