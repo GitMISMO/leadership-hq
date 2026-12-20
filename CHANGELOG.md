@@ -2,6 +2,9 @@
 
 One line per change people would notice. Newest first.
 
+## December 20, 2026
+- CN-667 Map Check: README no longer says the weekly Aptify voter list is applied (it has been off since Dec 16, CN-605).
+
 ## December 16, 2026
 - CN-605: the weekly Aptify voter list is no longer applied to Voter Lists (Member 360's list is the voter list since Dec 16). The From Aptify card says it is off and the Apply the Latest List Again button is gone.
 - The Count shows the whole race on each Business Domain card: every nominee in every seat with a bar and their votes, the leader first and in green, with Tie and Unopposed marked. Details opens the seat-by-seat panel with Set Winner (Perry Williams, with Jonna's go-ahead for updates while she's away).

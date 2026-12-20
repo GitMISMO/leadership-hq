@@ -46,7 +46,7 @@ and can be re-sent from the results panel.
 Emails are drafted into `data/outbox.json` by the page and sent by the GitHub job Leadership HQ Outbox through the flow "Leadership HQ - Send Email" from
 elections@mismo.org, which records each send in `data/outsent.json`. Nominee answers arrive in
 `data/responses.json`. Every email rule is set to I'll Send It, so nothing goes until Jonna presses Send. The weekly
-Aptify voter list arrives in the elections mailbox and is checked by the GitHub job Aptify voting reps (`data/voterpull.json`).
+Aptify voter list is off since Dec 16, 2026 (CN-605): it is no longer applied and the GitHub job Aptify voting reps no longer processes new lists (`data/voterpull.json` is kept). The voter list is Member 360's Current Members list.
 
 Health (CN-180, Dec 5, 2026): Leadership HQ never emails Jonna about its own health. The GitHub job Leadership HQ Health Check
 (elections-hq-data `.github/workflows/health.yml`, `.github/health-check.mjs`) runs every 3 hours, works out System Health's checks
