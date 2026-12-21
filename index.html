@@ -109,7 +109,13 @@
   var POLL_MS = 120000, IDLE_POLL_MS = 180000, IDLE_AFTER = 10 * 60000, COOL_POLL_MS = 900000;
   /* collections whose documents each get a file of their own (the big synced ones) */
   var OWN = [];
-  var BUSY = ['votes', 'nomsubs', 'responses', 'outbox', 'outsent', 'nominations', 'nomreviews', 'voteflags', 'handvotes', 'mtpush'];
+  /* the few very large outbox messages each have a file of their own kind (CN-286) */
+  var OUT_FILES = ['outbox', 'outboxballots', 'outboxreminders', 'outboxcerts'];
+  function outFile(id) {
+    return /__ballot__b\d+(__retry\d+)?$/.test(id) ? 'outboxballots' : /__voteReminder__b\d+(__retry\d+)?$/.test(id) ? 'outboxreminders' :
+      /__certify(__retry\d+)?$/.test(id) ? 'outboxcerts' : 'outbox';
+  }
+  var BUSY = ['votes', 'nomsubs', 'responses', 'outbox', 'outboxballots', 'outboxreminders', 'outboxcerts', 'outsent', 'nominations', 'nomreviews', 'voteflags', 'handvotes', 'mtpush'];
   function hot(name) { return BUSY.indexOf(name) >= 0; }
   /* GitHub's hourly limit: a rate-limit answer pauses every relay call from this page for
      5 minutes, or until the reset time the answer gives; saves wait and go out then. */
@@ -143,8 +149,13 @@
     var seg = String(path).split('/');
     if (seg.length !== 2) throw err('invalid_argument', 'Not a document path: ' + path);
     if (OWN.indexOf(seg[0]) >= 0) return { file: safe(seg[0] + '-' + seg[1]).slice(0, 40), own: true, coll: seg[0], id: seg[1] };
+    /* the few very large messages (the ballot mail merges, the reminder lists and the Request to Certify with its
+       attachments) are kept in files of their own so outbox.json stays far from the relay's size limit (CN-286) */
+    if (seg[0] === 'outbox' && outFile(seg[1]) !== 'outbox') return { file: outFile(seg[1]), coll: 'outbox', id: seg[1] };
     return { file: safe(seg[0]).slice(0, 40), coll: seg[0], id: seg[1] };
   }
+  /* every file a collection is kept in (the outbox is in four) */
+  function collFiles(coll) { return coll === 'outbox' ? OUT_FILES : [place(coll + '/x').file]; }
   function parentOf(path) { var s = String(path).split('/'); return s.slice(0, -1).join('/'); }
   function idOf(path) { var s = String(path).split('/'); return s[s.length - 1]; }
 
@@ -410,17 +421,19 @@
       ownPaths(coll).forEach(function (p) { var f = F[place(p).file]; if (f && f.loaded) { var d = docIn(f, p); if (d !== null) out[p] = d; } });
       return out;
     }
-    var v = viewOf(file(place(coll + '/x').file));
-    if (v) Object.keys(v.docs).forEach(function (p) { if (parentOf(p) === coll) out[p] = v.docs[p]; });
+    collFiles(coll).forEach(function (n) {
+      var v = viewOf(file(n));
+      if (v) Object.keys(v.docs).forEach(function (p) { if (parentOf(p) === coll && place(p).file === n) out[p] = v.docs[p]; });
+    });
     return out;
   }
   /* the files a collection's listeners depend on */
   function filesOfColl(coll) {
-    if (!isOwn(coll)) return [place(coll + '/x').file];
+    if (!isOwn(coll)) return collFiles(coll);
     return ['own-index'].concat(ownPaths(coll).map(function (p) { return place(p).file; }));
   }
   function loadColl(coll) {
-    if (!isOwn(coll)) return ensure(file(place(coll + '/x').file));
+    if (!isOwn(coll)) return Promise.all(collFiles(coll).map(function (n) { return ensure(file(n)); }));
     return ensure(file('own-index')).then(function () {
       return Promise.all(ownPaths(coll).map(function (p) { return ensure(file(place(p).file, true)); }));
     });

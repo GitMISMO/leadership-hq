@@ -2,6 +2,9 @@
 
 One line per change people would notice. Newest first.
 
+## December 21, 2026
+- Behind the scenes: the Outbox's few very large messages (ballot mail merges, reminder lists, the Request to Certify) are kept in their own files so the Outbox never nears the save limit (Health Check storage watch, CN-286). Nothing looks different.
+
 ## December 20, 2026
 - CN-667 Map Check: README no longer says the weekly Aptify voter list is applied (it has been off since Dec 16, CN-605).
 
